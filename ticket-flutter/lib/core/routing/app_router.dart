@@ -112,6 +112,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           path: '$prefix/projects/:projectId',
           builder: (context, state) => ProjectWorkspaceScreen(
             projectId: state.pathParameters['projectId'] ?? '',
+            section: 'details',
+            currentPath: state.matchedLocation,
+          ),
+        ),
+        GoRoute(
+          path: '$prefix/projects/:projectId/:section',
+          builder: (context, state) => ProjectWorkspaceScreen(
+            projectId: state.pathParameters['projectId'] ?? '',
+            section: state.pathParameters['section'] ?? 'details',
             currentPath: state.matchedLocation,
           ),
         ),

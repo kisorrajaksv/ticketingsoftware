@@ -7,6 +7,7 @@ import '../../core/network/dio_client.dart';
 import '../../core/network/socket_service.dart';
 import '../../core/storage/auth_storage.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/responsive_shell.dart';
 import '../../shared/widgets/status_badge.dart';
@@ -1163,42 +1164,11 @@ class _TicketFilterDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final border = isDark ? AppColors.darkBorder : AppColors.border;
-    return SizedBox(
+    return AppDropdown(
+      value: value,
       width: width,
-      child: DropdownButtonFormField<String>(
-        initialValue: items.containsKey(value) ? value : 'All',
-        isDense: true,
-        isExpanded: true,
-        style: TextStyle(
-          fontSize: 12.5,
-          color: isDark ? Colors.white : AppColors.textPrimary,
-        ),
-        decoration: InputDecoration(
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: border),
-          ),
-        ),
-        items: items.entries
-            .map(
-              (e) => DropdownMenuItem(
-                value: e.key,
-                child: Text(e.value, overflow: TextOverflow.ellipsis),
-              ),
-            )
-            .toList(),
-        onChanged: (v) {
-          if (v != null) onChanged(v);
-        },
-      ),
+      items: items,
+      onChanged: onChanged,
     );
   }
 }

@@ -9,6 +9,7 @@ import '../../core/network/socket_service.dart';
 import '../../core/routing/role_routes.dart';
 import '../../core/storage/auth_storage.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/responsive_shell.dart';
 import '../../shared/widgets/status_badge.dart';
@@ -49,7 +50,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
   String _typeFilter = 'All';
   String _statusFilter = 'All';
   String _sortBy = 'Last Updated';
-  bool _gridView = true;
+  bool _gridView = false;
 
   @override
   void initState() {
@@ -203,7 +204,6 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
     DateTime? startDate = DateTime.tryParse((existing?['start_date'] ?? '').toString()) ??
         (isEdit ? null : DateTime.now());
     DateTime? endDate = DateTime.tryParse((existing?['end_date'] ?? '').toString());
-    int progress = ((existing?['progress'] as num?)?.toInt() ?? 0).clamp(0, 100);
 
     String fmtIso(DateTime d) =>
         '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -245,7 +245,6 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                   'project_lead_id': leadId,
                   'start_date': startDate == null ? null : fmtIso(startDate!),
                   'end_date': endDate == null ? null : fmtIso(endDate!),
-                  'progress': progress,
                 };
 
                 if (isEdit) {
@@ -453,34 +452,6 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                                   ),
                                   child: Text(fmtDisplay(endDate)),
                                 ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            const Text(
-                              'Process Progress:',
-                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '$progress%',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                            Expanded(
-                              child: Slider(
-                                value: progress.toDouble(),
-                                min: 0,
-                                max: 100,
-                                divisions: 20,
-                                activeColor: AppColors.primary,
-                                onChanged: (v) => setDialogState(() => progress = v.round()),
                               ),
                             ),
                           ],
@@ -1025,12 +996,11 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                           ),
                           child: const Row(
                             children: [
-                              Expanded(flex: 2, child: _TblHead('PROJECT CODE')),
-                              Expanded(flex: 3, child: _TblHead('PROJECT NAME')),
+                              Expanded(flex: 3, child: _TblHead('PROJECT')),
+                              Expanded(flex: 2, child: _TblHead('CODE')),
                               Expanded(flex: 2, child: _TblHead('TYPE')),
                               Expanded(flex: 2, child: _TblHead('LEAD')),
                               Expanded(flex: 2, child: _TblHead('STATUS')),
-                              Expanded(flex: 2, child: _TblHead('TEST CASES')),
                               SizedBox(width: 96, child: _TblHead('ACTIONS')),
                             ],
                           ),
@@ -1140,16 +1110,16 @@ class _ProjectsHeaderBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _ViewSegBtn(
-                  active: gridView,
-                  icon: Icons.grid_view_outlined,
-                  label: 'Cards Grid',
-                  onTap: () => onToggleView(true),
-                ),
-                _ViewSegBtn(
                   active: !gridView,
                   icon: Icons.table_rows_outlined,
                   label: 'Table List',
                   onTap: () => onToggleView(false),
+                ),
+                _ViewSegBtn(
+                  active: gridView,
+                  icon: Icons.grid_view_outlined,
+                  label: 'Cards Grid',
+                  onTap: () => onToggleView(true),
                 ),
               ],
             ),
@@ -1205,35 +1175,26 @@ class _ViewSegBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: active
-              ? (isDark ? AppColors.primary.withValues(alpha: 0.25) : AppColors.primarySoft)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 15,
-              color: active ? AppColors.primary : AppColors.textSecondary,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                color: active ? AppColors.primary : AppColors.textSecondary,
-              ),
-            ),
-          ],
+    return Tooltip(
+      message: label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Container(
+          width: 34,
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active
+                ? (isDark ? AppColors.primary.withValues(alpha: 0.25) : AppColors.primarySoft)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(
+            icon,
+            size: 17,
+            color: active ? AppColors.primary : AppColors.textSecondary,
+          ),
         ),
       ),
     );
@@ -1255,42 +1216,11 @@ class _FilterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final border = isDark ? AppColors.darkBorder : AppColors.border;
-    return SizedBox(
+    return AppDropdown(
+      value: value,
       width: width,
-      child: DropdownButtonFormField<String>(
-        initialValue: value,
-        isDense: true,
-        isExpanded: true,
-        style: TextStyle(
-          fontSize: 12.5,
-          color: isDark ? Colors.white : AppColors.textPrimary,
-        ),
-        decoration: InputDecoration(
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: border),
-          ),
-        ),
-        items: items.entries
-            .map(
-              (e) => DropdownMenuItem(
-                value: e.key,
-                child: Text(e.value, overflow: TextOverflow.ellipsis),
-              ),
-            )
-            .toList(),
-        onChanged: (v) {
-          if (v != null) onChanged(v);
-        },
-      ),
+      items: items,
+      onChanged: onChanged,
     );
   }
 }
@@ -1323,13 +1253,9 @@ class _ProjectCard extends StatelessWidget {
 
     final code = (project['project_code'] ?? 'PRJ').toString();
     final name = (project['name'] ?? 'Untitled').toString();
-    final desc = (project['description'] ?? '').toString();
     final type = (project['department'] ?? 'Website').toString();
     final lead = (project['lead_name'] ?? 'Unassigned').toString();
     final status = (project['status'] ?? 'Active').toString();
-    final testCases = (project['test_cases'] as num?)?.toInt() ?? 0;
-    final tickets = (project['tickets_count'] as num?)?.toInt() ?? 0;
-    final progress = ((project['progress'] as num?)?.toInt() ?? 0).clamp(0, 100);
 
     return InkWell(
       borderRadius: BorderRadius.circular(16),
@@ -1342,84 +1268,104 @@ class _ProjectCard extends StatelessWidget {
           border: Border.all(color: border),
         ),
         child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: softBlue,
-                  borderRadius: BorderRadius.circular(10),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: softBlue,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(
+                    Icons.folder_outlined,
+                    color: AppColors.primary,
+                    size: 20,
+                  ),
                 ),
-                child: const Icon(Icons.folder_copy_outlined, color: AppColors.primary, size: 19),
-              ),
-              const SizedBox(width: 10),
-              StatusBadge(label: code, tone: BadgeTone.primary),
-              const Spacer(),
-              StatusBadge(label: status, tone: statusTone),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: primaryInk),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            desc.isEmpty ? '$type • Lead: $lead' : desc,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Text(
-                'Progress: $progress%',
-                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
-              ),
-              const Spacer(),
-              Text(
-                '$testCases Cases • $tickets Tickets',
-                style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: progress / 100,
-              minHeight: 6,
-              backgroundColor: border,
-              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
+                const SizedBox(width: 10),
+                StatusBadge(label: code, tone: BadgeTone.primary),
+                const Spacer(),
+                StatusBadge(label: status, tone: statusTone),
+              ],
             ),
-          ),
-          if (canManage) ...[
+            const SizedBox(height: 14),
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: primaryInk,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '$type • $lead',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+            ),
             const Divider(height: 22),
             Row(
-              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton.icon(
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined, size: 16),
-                  label: const Text('Edit'),
+                const Text(
+                  'Open Workspace',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
                 ),
-                TextButton.icon(
-                  onPressed: onDelete,
-                  style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-                  icon: const Icon(Icons.delete_outline, size: 16),
-                  label: const Text('Delete'),
-                ),
+                const SizedBox(width: 4),
+                const Icon(Icons.arrow_forward, size: 14, color: AppColors.primary),
+                const Spacer(),
+                if (canManage) ...[
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: border),
+                    ),
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      tooltip: 'Edit',
+                      icon: const Icon(
+                        Icons.edit_outlined,
+                        size: 15,
+                        color: AppColors.textSecondary,
+                      ),
+                      onPressed: onEdit,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: border),
+                    ),
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      tooltip: 'Delete',
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        size: 15,
+                        color: AppColors.danger,
+                      ),
+                      onPressed: onDelete,
+                    ),
+                  ),
+                ],
               ],
             ),
           ],
-        ],
-      ),
+        ),
       ),
     );
   }
@@ -1463,74 +1409,134 @@ class _ProjectTableRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final border = isDark ? AppColors.darkBorder : AppColors.border;
+    final primaryInk = isDark ? Colors.white : AppColors.textPrimary;
+    final softBlue =
+        isDark ? AppColors.primary.withValues(alpha: 0.18) : AppColors.primarySoft;
+
     final code = (project['project_code'] ?? 'PRJ').toString();
     final name = (project['name'] ?? 'Untitled').toString();
     final type = (project['department'] ?? 'Website').toString();
     final lead = (project['lead_name'] ?? 'Unassigned').toString();
     final status = (project['status'] ?? 'Active').toString();
-    final testCases = (project['test_cases'] as num?)?.toInt() ?? 0;
 
     return InkWell(
       onTap: onOpen,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 2,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: StatusBadge(label: code, tone: BadgeTone.primary),
-            ),
-          ),
-          Expanded(
-            flex: 3,
-            child: Text(
-              name,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(type, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text(lead, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
-          ),
-          Expanded(
-            flex: 2,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: StatusBadge(label: status, tone: statusTone),
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Text('$testCases cases', style: const TextStyle(fontSize: 12.5)),
-          ),
-          SizedBox(
-            width: 96,
-            child: canManage
-                ? Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Edit',
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        onPressed: onEdit,
+        child: Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: softBlue,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: const Icon(
+                      Icons.folder_outlined,
+                      color: AppColors.primary,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      name,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: primaryInk,
                       ),
-                      IconButton(
-                        tooltip: 'Delete',
-                        icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.danger),
-                        onPressed: onDelete,
-                      ),
-                    ],
-                  )
-                : const SizedBox.shrink(),
-          ),
-        ],
-      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: StatusBadge(label: code, tone: BadgeTone.primary),
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text(
+                type,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text(
+                lead,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: StatusBadge(label: status, tone: statusTone),
+              ),
+            ),
+            SizedBox(
+              width: 96,
+              child: canManage
+                  ? Row(
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: border),
+                          ),
+                          child: IconButton(
+                            padding: EdgeInsets.zero,
+                            tooltip: 'Edit',
+                            icon: const Icon(
+                              Icons.edit_outlined,
+                              size: 16,
+                              color: AppColors.textSecondary,
+                            ),
+                            onPressed: onEdit,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: border),
+                          ),
+                          child: IconButton(
+                            padding: EdgeInsets.zero,
+                            tooltip: 'Delete',
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              size: 16,
+                              color: AppColors.danger,
+                            ),
+                            onPressed: onDelete,
+                          ),
+                        ),
+                      ],
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
+        ),
       ),
     );
   }

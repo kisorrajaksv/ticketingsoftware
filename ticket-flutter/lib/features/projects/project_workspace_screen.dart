@@ -19,10 +19,12 @@ class ProjectWorkspaceScreen extends ConsumerStatefulWidget {
     super.key,
     required this.projectId,
     required this.currentPath,
+    this.section = 'details',
   });
 
   final String projectId;
   final String currentPath;
+  final String section;
 
   @override
   ConsumerState<ProjectWorkspaceScreen> createState() =>
@@ -30,9 +32,10 @@ class ProjectWorkspaceScreen extends ConsumerStatefulWidget {
 }
 
 class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen> {
+  static const _sections = ['sheet', 'tickets', 'members', 'documents', 'details'];
+
   bool _loading = true;
   String? _error;
-  int _selectedTab = 4; // Default to Details or Sheet; 0=Sheet,1=Tickets,2=Members,3=Docs,4=Details
 
   Map<String, dynamic>? _project;
   List<Map<String, dynamic>> _sheets = [];
@@ -47,6 +50,11 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
   final _appUrlCtrl = TextEditingController();
   final _githubUrlCtrl = TextEditingController();
   bool _savingLinks = false;
+
+  int get _selectedTab {
+    final idx = _sections.indexOf(widget.section.toLowerCase());
+    return idx >= 0 ? idx : 4;
+  }
 
   @override
   void initState() {
@@ -318,6 +326,90 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
     );
   }
 
+  void _openSheetPreview(Map<String, dynamic> sheet) {
+    final name = (sheet['name'] ?? 'Test Execution Sheet').toString();
+    final rows = (sheet['rows'] as List?) ?? const [];
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680, maxHeight: 540),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.table_chart_outlined, color: AppColors.primary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    StatusBadge(label: '${rows.length} Rows', tone: BadgeTone.primary),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: const Icon(Icons.close, size: 20),
+                    ),
+                  ],
+                ),
+                const Divider(height: 20),
+                Expanded(
+                  child: rows.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No test cases logged in this sheet yet.',
+                            style: TextStyle(color: AppColors.textSecondary),
+                          ),
+                        )
+                      : ListView.separated(
+                          itemCount: rows.length,
+                          separatorBuilder: (_, _) => const Divider(height: 12),
+                          itemBuilder: (_, i) {
+                            final row = (rows[i] as Map?)?.cast<String, dynamic>() ?? const {};
+                            final title = (row['title'] ??
+                                    row['testCase'] ??
+                                    row['test_case'] ??
+                                    'Row ${i + 1}')
+                                .toString();
+                            final status = (row['status'] ?? '—').toString();
+                            return Row(
+                              children: [
+                                SizedBox(
+                                  width: 34,
+                                  child: Text(
+                                    '#${i + 1}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    title,
+                                    style: const TextStyle(fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                StatusBadge(label: status, tone: BadgeTone.neutral),
+                              ],
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _saveLinks() async {
     setState(() => _savingLinks = true);
     try {
@@ -356,18 +448,20 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
     final projType = (p?['department'] ?? 'Website').toString();
 
     const modules = [
-      (0, 'Sheet', 'Project test sheets', Icons.description_outlined),
-      (1, 'Tickets', 'Issues for this project', Icons.confirmation_number_outlined),
-      (2, 'Project Members', 'Lead, Developers & QA', Icons.people_outline),
-      (3, 'Documents', 'Project document record', Icons.article_outlined),
-      (4, 'Details', 'Project information', Icons.folder_outlined),
+      (0, 'sheet', 'Sheet', 'Project test sheets', Icons.description_outlined),
+      (1, 'tickets', 'Tickets', 'Issues for this project', Icons.confirmation_number_outlined),
+      (2, 'members', 'Project Members', 'Lead, Developers & QA', Icons.people_outline),
+      (3, 'documents', 'Documents', 'Project document record', Icons.article_outlined),
+      (4, 'details', 'Details', 'Project information', Icons.folder_outlined),
     ];
 
-    final sectionTitle = modules[_selectedTab].$2;
+    final activeIdx = _selectedTab;
+    final sectionTitle = modules[activeIdx].$3;
+    final projectsBase = RoleRoutes.getRolePath('/projects', role);
 
     return ResponsiveShell(
       pageTitle: projName,
-      currentPath: RoleRoutes.getRolePath('/projects', role),
+      currentPath: projectsBase,
       child: RefreshIndicator(
         onRefresh: () => _fetchWorkspace(),
         child: ListView(
@@ -399,80 +493,106 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                 ),
               )
             else ...[
-              // Top Project Header matching reference screenshot
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+              // Clean Elevated Project Header Card
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: border),
+                ),
                 child: Row(
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: () =>
-                          context.go(RoleRoutes.getRolePath('/projects', role)),
-                      icon: const Icon(Icons.arrow_back, size: 15),
-                      label: const Text('Back'),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: surface,
-                        foregroundColor: primaryInk,
-                        side: BorderSide(color: border, width: 1),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: isDark ? AppColors.darkSurfaceElevated : AppColors.canvas,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: border),
+                      ),
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        tooltip: 'Back to Projects',
+                        onPressed: () => context.go(projectsBase),
+                        icon: Icon(
+                          Icons.arrow_back,
+                          size: 18,
+                          color: primaryInk,
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 18),
+                    const SizedBox(width: 14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            projCode,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
-                              letterSpacing: 0.4,
-                            ),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                projName.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w800,
+                                  color: primaryInk,
+                                ),
+                              ),
+                              StatusBadge(label: projCode, tone: BadgeTone.primary),
+                              StatusBadge(label: projStatus, tone: BadgeTone.success),
+                            ],
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 4),
                           Text(
-                            projName.toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w800,
-                              color: primaryInk,
-                            ),
-                          ),
-                          Text(
-                            '$projType • $projStatus',
+                            projType,
                             style: const TextStyle(
                               fontSize: 12.5,
                               color: AppColors.textSecondary,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Refresh Workspace',
-                      onPressed: () => _fetchWorkspace(),
-                      icon: const Icon(Icons.refresh, color: AppColors.textSecondary),
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: isDark ? AppColors.darkSurfaceElevated : AppColors.canvas,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: border),
+                      ),
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        tooltip: 'Refresh Workspace',
+                        onPressed: () => _fetchWorkspace(),
+                        icon: const Icon(
+                          Icons.refresh,
+                          size: 18,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              Divider(height: 1, color: border),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
 
-              // 5 Horizontal Module Selector Cards
+              // 5 Horizontal Module Page Cards
               LayoutBuilder(
                 builder: (context, constraints) {
-                  Widget moduleCard((int, String, String, IconData) m) {
-                    final active = _selectedTab == m.$1;
+                  Widget moduleCard((int, String, String, String, IconData) m) {
+                    final active = activeIdx == m.$1;
                     return InkWell(
                       borderRadius: BorderRadius.circular(14),
-                      onTap: () => setState(() => _selectedTab = m.$1),
-                      child: Container(
+                      onTap: () => context.go('$projectsBase/${widget.projectId}/${m.$2}'),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
-                          vertical: 16,
+                          vertical: 15,
                         ),
                         decoration: BoxDecoration(
                           color: active ? softBlue : surface,
@@ -481,6 +601,15 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                             color: active ? AppColors.primary : border,
                             width: active ? 1.5 : 1,
                           ),
+                          boxShadow: active
+                              ? [
+                                  BoxShadow(
+                                    color: AppColors.primary.withValues(alpha: 0.08),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ]
+                              : null,
                         ),
                         child: Row(
                           children: [
@@ -492,7 +621,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Icon(
-                                m.$4,
+                                m.$5,
                                 size: 20,
                                 color: active ? Colors.white : AppColors.primary,
                               ),
@@ -504,18 +633,18 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Text(
-                                    m.$2,
-                                    maxLines: 2,
+                                    m.$3,
+                                    maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 14,
+                                      fontSize: 13.5,
                                       fontWeight: FontWeight.w800,
                                       color: primaryInk,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    m.$3,
+                                    m.$4,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -555,9 +684,9 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                   );
                 },
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
 
-              // Project Contents Card
+              // Dedicated Module Page Content Card
               Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
@@ -594,23 +723,30 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                           ],
                         ),
                         const Spacer(),
-                        if (_selectedTab == 0)
+                        if (activeIdx == 0)
                           ElevatedButton.icon(
                             onPressed: _openCreateSheetDialog,
                             icon: const Icon(Icons.add, size: 18),
                             label: const Text('New Test Sheet'),
                           ),
+                        if (activeIdx == 1)
+                          ElevatedButton.icon(
+                            onPressed: () =>
+                                context.go(RoleRoutes.getRolePath('/tickets', role)),
+                            icon: const Icon(Icons.open_in_new, size: 16),
+                            label: const Text('Open Tickets'),
+                          ),
                       ],
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 16),
                     Divider(height: 1, color: border),
-                    const SizedBox(height: 18),
-                    switch (_selectedTab) {
-                      0 => _buildSheetsTab(primaryInk, softBlue),
+                    const SizedBox(height: 20),
+                    switch (activeIdx) {
+                      0 => _buildSheetsTab(primaryInk, softBlue, border),
                       1 => _buildTicketsTab(primaryInk),
-                      2 => _buildMembersTab(primaryInk, softBlue),
+                      2 => _buildMembersTab(primaryInk, softBlue, border),
                       3 => _buildDocumentsTab(primaryInk),
-                      _ => _buildDetailsTab(p, primaryInk, border),
+                      _ => _buildDetailsTab(p, primaryInk, border, isDark),
                     },
                   ],
                 ),
@@ -626,6 +762,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
     Map<String, dynamic>? p,
     Color primaryInk,
     Color border,
+    bool isDark,
   ) {
     final code = (p?['project_code'] ?? '—').toString();
     final lead = (p?['lead_name'] ?? 'Unassigned').toString();
@@ -637,20 +774,27 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
         ((p?['team_members'] as num?)?.toInt() ?? 0) > 0
             ? '${p?['team_members']}'
             : '${_developers.length}';
-    final progress = ((p?['progress'] as num?)?.toInt() ?? 0).clamp(0, 100);
     final desc = (p?['description'] ?? 'No description provided.').toString();
 
-    Widget metaCell(String label, Widget value) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 5),
-          value,
-        ],
+    Widget metaTile(String label, Widget value) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkSurfaceElevated : AppColors.canvas,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 6),
+            value,
+          ],
+        ),
       );
     }
 
@@ -667,13 +811,13 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
           builder: (context, constraints) {
             final cols = constraints.maxWidth >= 700 ? 3 : 2;
             final cellWidth =
-                (constraints.maxWidth - (16 * (cols - 1))) / cols;
+                (constraints.maxWidth - (12 * (cols - 1))) / cols;
             final cells = [
-              metaCell('Project code', Text(code, style: valStyle())),
-              metaCell('Project lead', Text(lead, style: valStyle())),
-              metaCell('Project Type', Text(type, style: valStyle())),
-              metaCell('Status', Text(status, style: valStyle())),
-              metaCell(
+              metaTile('Project code', Text(code, style: valStyle())),
+              metaTile('Project lead', Text(lead, style: valStyle())),
+              metaTile('Project Type', Text(type, style: valStyle())),
+              metaTile('Status', Text(status, style: valStyle())),
+              metaTile(
                 'Start date',
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -681,14 +825,14 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                     const Icon(
                       Icons.calendar_today_outlined,
                       size: 14,
-                      color: AppColors.textSecondary,
+                      color: AppColors.primary,
                     ),
                     const SizedBox(width: 6),
                     Text(startDate, style: valStyle()),
                   ],
                 ),
               ),
-              metaCell(
+              metaTile(
                 'Team members',
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -696,14 +840,14 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                     const Icon(
                       Icons.people_outline,
                       size: 15,
-                      color: AppColors.textSecondary,
+                      color: AppColors.primary,
                     ),
                     const SizedBox(width: 6),
                     Text(teamCount, style: valStyle()),
                   ],
                 ),
               ),
-              metaCell(
+              metaTile(
                 'Target end date',
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -711,83 +855,87 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                     const Icon(
                       Icons.event_outlined,
                       size: 14,
-                      color: AppColors.textSecondary,
+                      color: AppColors.primary,
                     ),
                     const SizedBox(width: 6),
                     Text(endDate, style: valStyle()),
                   ],
                 ),
               ),
-              metaCell(
-                'Process progress',
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('$progress% Complete', style: valStyle()),
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: progress / 100,
-                        minHeight: 6,
-                        backgroundColor: border,
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          AppColors.primary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ];
 
             return Wrap(
-              spacing: 16,
-              runSpacing: 20,
+              spacing: 12,
+              runSpacing: 12,
               children: cells
                   .map((c) => SizedBox(width: cellWidth, child: c))
                   .toList(),
             );
           },
         ),
-        const SizedBox(height: 22),
-        Divider(height: 1, color: border),
         const SizedBox(height: 16),
-        const Text(
-          'Description',
-          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          desc.isEmpty ? 'No description provided.' : desc,
-          style: TextStyle(fontSize: 14, color: primaryInk, height: 1.5),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkSurfaceElevated : AppColors.canvas,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Description',
+                style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                desc.isEmpty ? 'No description provided.' : desc,
+                style: TextStyle(fontSize: 14, color: primaryInk, height: 1.5),
+              ),
+            ],
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildSheetsTab(Color primaryInk, Color softBlue) {
+  Widget _buildSheetsTab(Color primaryInk, Color softBlue, Color border) {
     if (_sheets.isEmpty) {
-      return Column(
-        children: [
-          const Icon(Icons.description_outlined, size: 36, color: AppColors.textSecondary),
-          const SizedBox(height: 10),
-          Text(
-            'No Test Sheets Yet',
-            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: primaryInk),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Create a QA execution sheet to start logging test cases for this project.',
-            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 14),
-          ElevatedButton.icon(
-            onPressed: _openCreateSheetDialog,
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('Create Test Sheet'),
-          ),
-        ],
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 28),
+        child: Column(
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: softBlue,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(
+                Icons.description_outlined,
+                size: 26,
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'No Test Sheets Yet',
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+                color: primaryInk,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Use "+ New Test Sheet" above to start logging QA test cases for this project.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+          ],
+        ),
       );
     }
 
@@ -795,46 +943,55 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
       children: [
         for (var i = 0; i < _sheets.length; i++) ...[
           if (i > 0) const Divider(height: 18),
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: softBlue,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(
-                  Icons.table_chart_outlined,
-                  color: AppColors.primary,
-                  size: 18,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      (_sheets[i]['name'] ?? 'Test Execution Sheet').toString(),
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: primaryInk,
-                      ),
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => _openSheetPreview(_sheets[i]),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: softBlue,
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    Text(
-                      'Updated: ${_formatDate(_sheets[i]['updated_at'], fallback: _sheets[i]['created_at'])}',
-                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    child: const Icon(
+                      Icons.table_chart_outlined,
+                      color: AppColors.primary,
+                      size: 19,
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          (_sheets[i]['name'] ?? 'Test Execution Sheet').toString(),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: primaryInk,
+                          ),
+                        ),
+                        Text(
+                          'Updated: ${_formatDate(_sheets[i]['updated_at'], fallback: _sheets[i]['created_at'])}',
+                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  StatusBadge(
+                    label: '${(_sheets[i]['rows'] as List?)?.length ?? 0} Rows',
+                    tone: BadgeTone.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  const Icon(Icons.chevron_right, size: 18, color: AppColors.textSecondary),
+                ],
               ),
-              StatusBadge(
-                label: '${(_sheets[i]['rows'] as List?)?.length ?? 0} Rows',
-                tone: BadgeTone.primary,
-              ),
-            ],
+            ),
           ),
         ],
       ],
@@ -844,7 +1001,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
   Widget _buildTicketsTab(Color primaryInk) {
     if (_tickets.isEmpty) {
       return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 20),
+        padding: EdgeInsets.symmetric(vertical: 28),
         child: Center(
           child: Text(
             'No defect tickets linked to this project yet.',
@@ -865,13 +1022,25 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  (_tickets[i]['title'] ?? 'Untitled').toString(),
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: primaryInk,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (_tickets[i]['title'] ?? 'Untitled').toString(),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: primaryInk,
+                      ),
+                    ),
+                    Text(
+                      'Assignee: ${_tickets[i]['assigned_to'] ?? 'Unassigned'} • Severity: ${_tickets[i]['severity'] ?? 'Medium'}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               StatusBadge(
@@ -885,7 +1054,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
     );
   }
 
-  Widget _buildMembersTab(Color primaryInk, Color softBlue) {
+  Widget _buildMembersTab(Color primaryInk, Color softBlue, Color border) {
     final lead = (_project?['lead_name'] ?? 'Unassigned').toString();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -895,13 +1064,40 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: primaryInk),
         ),
         const SizedBox(height: 8),
-        StatusBadge(label: lead, tone: BadgeTone.primary),
-        const SizedBox(height: 18),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircleAvatar(
+                radius: 15,
+                backgroundColor: AppColors.primary,
+                child: Text(
+                  lead.isNotEmpty ? lead[0].toUpperCase() : 'L',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(lead, style: TextStyle(fontWeight: FontWeight.w700, color: primaryInk)),
+              const SizedBox(width: 10),
+              const StatusBadge(label: 'Project Lead', tone: BadgeTone.primary),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
         Text(
           'Assigned Developers (${_developers.length})',
           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: primaryInk),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         if (_developers.isEmpty)
           const Text(
             'No developers assigned yet.',
@@ -909,20 +1105,37 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
           )
         else
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _developers
-                .map(
-                  (d) => StatusBadge(
-                    label: (d['developer_name'] ??
-                            d['full_name'] ??
-                            d['developer_email'] ??
-                            'Developer')
-                        .toString(),
-                    tone: BadgeTone.primary,
-                  ),
-                )
-                .toList(),
+            spacing: 10,
+            runSpacing: 10,
+            children: _developers.map((d) {
+              final devName = (d['developer_name'] ??
+                      d['full_name'] ??
+                      d['developer_email'] ??
+                      'Developer')
+                  .toString();
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: softBlue,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.person_outline, size: 16, color: AppColors.primary),
+                    const SizedBox(width: 6),
+                    Text(
+                      devName,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
           ),
       ],
     );

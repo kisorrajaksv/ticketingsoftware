@@ -20,6 +20,7 @@ class TicketWorkspaceApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'Kanavu QA',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const MaterialScrollBehavior().copyWith(scrollbars: false),
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: themeMode,
