@@ -32,6 +32,6 @@ Whenever performing **any** frontend development work—including:
 6. **Verification**: Always run `npm run build` in `ticket-frontend` to confirm zero compilation errors before completing a task.
 
 ## Git Branch Workflow
-- Active development/deployment updates must be reflected in **both** `Developement` and `Production` branches (`origin/Developement` and `origin/Production`).
-- When committing or pushing changes, ensure both `Developement` and `Production` point to the updated commit.
+- Active development changes must **only** be committed and pushed to the `Developement` branch (`origin/Developement`).
+- Do **not** update, merge into, commit to, or push code to the `Production` branch (`Production` / `origin/Production`) unless explicitly instructed by the user.
 

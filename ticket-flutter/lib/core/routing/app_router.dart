@@ -12,6 +12,7 @@ import '../../features/dashboards/qa_member_dashboard_screen.dart';
 import '../../features/projects/project_sheet_screen.dart';
 import '../../features/projects/project_workspace_screen.dart';
 import '../../features/projects/projects_screen.dart';
+import '../../features/reports/reports_screen.dart';
 import '../../features/tickets/tickets_screen.dart';
 import '../../shared/widgets/responsive_shell.dart';
 import '../../shared/widgets/status_badge.dart';
@@ -143,11 +144,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
         GoRoute(
           path: '$prefix/reports',
-          builder: (context, state) => _ModulePlaceholderScreen(
-            title: 'Quality & Work Reports',
-            owner: 'Crew Member 2',
+          builder: (context, state) => ReportsScreen(
             currentPath: state.matchedLocation,
-            moduleFolder: 'lib/features/reports/',
           ),
         ),
         GoRoute(

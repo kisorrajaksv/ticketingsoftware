@@ -2397,10 +2397,7 @@ app.post(
       return res.status(400).json({ error: 'File name is required.' });
     }
 
-    const fileExt = fileName.split('.').pop()?.toLowerCase();
-    if (!fileExt || !ALLOWED_DOCUMENT_EXTENSIONS.includes(fileExt)) {
-      return res.status(400).json({ error: DOCUMENT_ALLOWED_MESSAGE });
-    }
+    const fileExt = fileName.includes('.') ? fileName.split('.').pop()?.toLowerCase() : 'bin';
 
     try {
       const ctx = await findProjectWithRoles(id, user);
@@ -2470,10 +2467,7 @@ app.post('/api/admin/projects/:id/documents', async (req, res) => {
     return res.status(400).json({ error: 'Document name and file data are required.' });
   }
 
-  const fileExt = name.split('.').pop()?.toLowerCase();
-  if (!fileExt || !ALLOWED_DOCUMENT_EXTENSIONS.includes(fileExt)) {
-    return res.status(400).json({ error: DOCUMENT_ALLOWED_MESSAGE });
-  }
+  const fileExt = name.includes('.') ? name.split('.').pop()?.toLowerCase() : 'bin';
 
   try {
     const ctx = await findProjectWithRoles(id, user);
