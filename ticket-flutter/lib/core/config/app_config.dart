@@ -27,7 +27,9 @@ class AppConfig {
   /// Root server origin without trailing `/api` for media/uploads.
   static String get originUrl {
     final trimmed = apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
-    return trimmed.endsWith('/api') ? trimmed.substring(0, trimmed.length - 4) : trimmed;
+    return trimmed.endsWith('/api')
+        ? trimmed.substring(0, trimmed.length - 4)
+        : trimmed;
   }
 
   /// Resolves relative `/uploads/...` or bare filenames into full URLs.

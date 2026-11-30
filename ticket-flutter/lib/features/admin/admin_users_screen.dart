@@ -20,7 +20,11 @@ class AdminUsersScreen extends ConsumerStatefulWidget {
 
 class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
   static const _protectedEmails = {'admin@gmail.com'};
-  static const _departments = ['Quality Assurance', 'Development', 'Management'];
+  static const _departments = [
+    'Quality Assurance',
+    'Development',
+    'Management',
+  ];
   static const _roles = [
     'Admin',
     'Manager',
@@ -94,14 +98,23 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
     }).toList();
 
     if (_sortBy == 'name') {
-      filtered.sort((a, b) =>
-          (a['full_name'] ?? '').toString().compareTo((b['full_name'] ?? '').toString()));
+      filtered.sort(
+        (a, b) => (a['full_name'] ?? '').toString().compareTo(
+          (b['full_name'] ?? '').toString(),
+        ),
+      );
     } else if (_sortBy == 'empid') {
       filtered.sort(
-          (a, b) => (a['emp_id'] ?? '').toString().compareTo((b['emp_id'] ?? '').toString()));
+        (a, b) => (a['emp_id'] ?? '').toString().compareTo(
+          (b['emp_id'] ?? '').toString(),
+        ),
+      );
     } else if (_sortBy == 'role') {
       filtered.sort(
-          (a, b) => (a['role'] ?? '').toString().compareTo((b['role'] ?? '').toString()));
+        (a, b) => (a['role'] ?? '').toString().compareTo(
+          (b['role'] ?? '').toString(),
+        ),
+      );
     }
     return filtered;
   }
@@ -127,11 +140,26 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
 
   void _openPermissionsDialog() {
     const permissions = [
-      ('Admin / Super Admin', 'Full access to employees, roles, system security, and workspace.'),
-      ('Manager / QA Lead', 'Manage projects, team members, tickets, reports, and approvals.'),
-      ('Project Lead', 'Oversee assigned projects, testing requests, and release sign-off.'),
-      ('QA Member', 'Execute live QA test sheets, upload proof, and raise defect tickets.'),
-      ('Developer', 'Resolve assigned bug tickets, attach fixes, and submit verification notes.'),
+      (
+        'Admin / Super Admin',
+        'Full access to employees, roles, system security, and workspace.',
+      ),
+      (
+        'Manager / QA Lead',
+        'Manage projects, team members, tickets, reports, and approvals.',
+      ),
+      (
+        'Project Lead',
+        'Oversee assigned projects, testing requests, and release sign-off.',
+      ),
+      (
+        'QA Member',
+        'Execute live QA test sheets, upload proof, and raise defect tickets.',
+      ),
+      (
+        'Developer',
+        'Resolve assigned bug tickets, attach fixes, and submit verification notes.',
+      ),
     ];
 
     showDialog<void>(
@@ -155,13 +183,20 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                         color: AppColors.primarySoft,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Icon(Icons.shield_outlined, color: AppColors.primary, size: 20),
+                      child: const Icon(
+                        Icons.shield_outlined,
+                        color: AppColors.primary,
+                        size: 20,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     const Expanded(
                       child: Text(
                         'Role Permissions Matrix',
-                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                     IconButton(
@@ -188,7 +223,10 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                         const SizedBox(height: 2),
                         Text(
                           entry.$2,
-                          style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textSecondary,
+                          ),
                         ),
                       ],
                     ),
@@ -252,11 +290,17 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                         children: [
                           Text(
                             name,
-                            style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+                            style: const TextStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                           Text(
                             email,
-                            style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
                         ],
                       ),
@@ -292,15 +336,25 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
 
   Future<void> _openUserDialog({Map<String, dynamic>? existing}) async {
     final isEdit = existing != null;
-    final nameCtrl = TextEditingController(text: (existing?['full_name'] ?? '').toString());
-    final emailCtrl = TextEditingController(text: (existing?['email'] ?? '').toString());
-    final empIdCtrl = TextEditingController(text: (existing?['emp_id'] ?? '').toString());
-    final phoneCtrl = TextEditingController(text: (existing?['phone'] ?? '').toString());
+    final nameCtrl = TextEditingController(
+      text: (existing?['full_name'] ?? '').toString(),
+    );
+    final emailCtrl = TextEditingController(
+      text: (existing?['email'] ?? '').toString(),
+    );
+    final empIdCtrl = TextEditingController(
+      text: (existing?['emp_id'] ?? '').toString(),
+    );
+    final phoneCtrl = TextEditingController(
+      text: (existing?['phone'] ?? '').toString(),
+    );
 
     String department = _departments.contains(existing?['department'])
         ? existing!['department'].toString()
         : _departments.first;
-    String role = _roles.contains(existing?['role']) ? existing!['role'].toString() : 'QA Member';
+    String role = _roles.contains(existing?['role'])
+        ? existing!['role'].toString()
+        : 'QA Member';
     String status = (existing?['status'] ?? 'Active').toString() == 'Inactive'
         ? 'Inactive'
         : 'Active';
@@ -318,11 +372,15 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
               final fullName = nameCtrl.text.trim();
               final email = emailCtrl.text.trim();
               if (fullName.isEmpty || email.isEmpty) {
-                setDialogState(() => formError = 'Full name and email are required.');
+                setDialogState(
+                  () => formError = 'Full name and email are required.',
+                );
                 return;
               }
               if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
-                setDialogState(() => formError = 'Please enter a valid email address.');
+                setDialogState(
+                  () => formError = 'Please enter a valid email address.',
+                );
                 return;
               }
 
@@ -336,7 +394,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                 final payload = <String, dynamic>{
                   'full_name': fullName,
                   'email': email,
-                  'emp_id': empIdCtrl.text.trim().isEmpty ? null : empIdCtrl.text.trim(),
+                  'emp_id': empIdCtrl.text.trim().isEmpty
+                      ? null
+                      : empIdCtrl.text.trim(),
                   'phone': phoneCtrl.text.trim(),
                   'department': department,
                   'role': role,
@@ -344,18 +404,26 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                 };
 
                 if (isEdit) {
-                  await dio.put('/admin/users/${existing['id']}', data: payload);
+                  await dio.put(
+                    '/admin/users/${existing['id']}',
+                    data: payload,
+                  );
                   if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
                   _showSnack('Updated $fullName successfully.');
                 } else {
-                  final res = await dio.post<Map<String, dynamic>>('/admin/users', data: payload);
+                  final res = await dio.post<Map<String, dynamic>>(
+                    '/admin/users',
+                    data: payload,
+                  );
                   final tempPass = res.data?['temporary_password']?.toString();
                   final emailOk = res.data?['email_status']?['success'] == true;
                   if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
                   if (emailOk) {
                     _showSnack('Created $fullName and sent invite email.');
                   } else if (tempPass != null && tempPass.isNotEmpty) {
-                    _showSnack('Created $fullName. Temporary password: $tempPass');
+                    _showSnack(
+                      'Created $fullName. Temporary password: $tempPass',
+                    );
                   } else {
                     _showSnack('Created $fullName successfully.');
                   }
@@ -370,7 +438,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
             }
 
             return Dialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+              ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 520),
                 child: Padding(
@@ -393,7 +463,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                               ),
                             ),
                             IconButton(
-                              onPressed: saving ? null : () => Navigator.of(dialogCtx).pop(),
+                              onPressed: saving
+                                  ? null
+                                  : () => Navigator.of(dialogCtx).pop(),
                               icon: const Icon(Icons.close, size: 20),
                             ),
                           ],
@@ -464,12 +536,20 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                             Expanded(
                               child: DropdownButtonFormField<String>(
                                 initialValue: department,
-                                decoration: const InputDecoration(labelText: 'Department'),
+                                decoration: const InputDecoration(
+                                  labelText: 'Department',
+                                ),
                                 items: _departments
-                                    .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                                    .map(
+                                      (d) => DropdownMenuItem(
+                                        value: d,
+                                        child: Text(d),
+                                      ),
+                                    )
                                     .toList(),
                                 onChanged: (val) {
-                                  if (val != null) setDialogState(() => department = val);
+                                  if (val != null)
+                                    setDialogState(() => department = val);
                                 },
                               ),
                             ),
@@ -477,12 +557,20 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                             Expanded(
                               child: DropdownButtonFormField<String>(
                                 initialValue: role,
-                                decoration: const InputDecoration(labelText: 'Role'),
+                                decoration: const InputDecoration(
+                                  labelText: 'Role',
+                                ),
                                 items: _roles
-                                    .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                                    .map(
+                                      (r) => DropdownMenuItem(
+                                        value: r,
+                                        child: Text(r),
+                                      ),
+                                    )
                                     .toList(),
                                 onChanged: (val) {
-                                  if (val != null) setDialogState(() => role = val);
+                                  if (val != null)
+                                    setDialogState(() => role = val);
                                 },
                               ),
                             ),
@@ -491,7 +579,10 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                         if (isEdit) ...[
                           const SizedBox(height: 14),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
                             decoration: BoxDecoration(
                               color: AppColors.canvas,
                               borderRadius: BorderRadius.circular(10),
@@ -502,12 +593,16 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                               children: [
                                 const Text(
                                   'Account Active',
-                                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                                 Switch(
                                   value: status == 'Active',
                                   onChanged: (active) => setDialogState(
-                                    () => status = active ? 'Active' : 'Inactive',
+                                    () =>
+                                        status = active ? 'Active' : 'Inactive',
                                   ),
                                 ),
                               ],
@@ -519,7 +614,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             OutlinedButton(
-                              onPressed: saving ? null : () => Navigator.of(dialogCtx).pop(),
+                              onPressed: saving
+                                  ? null
+                                  : () => Navigator.of(dialogCtx).pop(),
                               child: const Text('Cancel'),
                             ),
                             const SizedBox(width: 10),
@@ -534,7 +631,11 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                                         color: Colors.white,
                                       ),
                                     )
-                                  : Text(isEdit ? 'Save Changes' : 'Create Employee'),
+                                  : Text(
+                                      isEdit
+                                          ? 'Save Changes'
+                                          : 'Create Employee',
+                                    ),
                             ),
                           ],
                         ),
@@ -553,12 +654,16 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
   Future<void> _resendInvite(Map<String, dynamic> user) async {
     try {
       final dio = ref.read(dioClientProvider).dio;
-      final res = await dio.post<Map<String, dynamic>>('/admin/users/${user['id']}/resend-invite');
+      final res = await dio.post<Map<String, dynamic>>(
+        '/admin/users/${user['id']}/resend-invite',
+      );
       final tempPass = res.data?['temporary_password']?.toString();
       if (res.data?['email_status']?['success'] == true) {
         _showSnack('Invitation email resent to ${user['email']}.');
       } else if (tempPass != null && tempPass.isNotEmpty) {
-        _showSnack('Invite generated for ${user['email']}. Temp password: $tempPass');
+        _showSnack(
+          'Invite generated for ${user['email']}. Temp password: $tempPass',
+        );
       } else {
         _showSnack('Invite processed for ${user['email']}.');
       }
@@ -570,14 +675,18 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
   Future<void> _deleteUser(Map<String, dynamic> user) async {
     final email = (user['email'] ?? '').toString().toLowerCase();
     if (_protectedEmails.contains(email)) {
-      _showSnack('Protected system admin account cannot be deleted.', isError: true);
+      _showSnack(
+        'Protected system admin account cannot be deleted.',
+        isError: true,
+      );
       return;
     }
 
     final confirmed = await showConfirmDialog(
       context,
       title: 'Delete Employee',
-      message: 'Remove ${user['full_name'] ?? user['email']} from Kanavu QA? This cannot be undone.',
+      message:
+          'Remove ${user['full_name'] ?? user['email']} from Kanavu QA? This cannot be undone.',
       confirmLabel: 'Delete',
       destructive: true,
       icon: Icons.delete_outline,
@@ -599,7 +708,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
     final session = ref.watch(authProvider);
     final filtered = _filteredUsers;
     final total = _users.length;
-    final activeCount = _users.where((u) => (u['status'] ?? 'Active') == 'Active').length;
+    final activeCount = _users
+        .where((u) => (u['status'] ?? 'Active') == 'Active')
+        .length;
     final inactiveCount = total - activeCount;
     final deptCount = _users
         .map((u) => (u['department'] ?? '').toString().trim())
@@ -675,7 +786,12 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                   spacing: 12,
                   runSpacing: 12,
                   children: kpis
-                      .map((m) => SizedBox(width: cardWidth, child: _KpiAccentCard(metric: m)))
+                      .map(
+                        (m) => SizedBox(
+                          width: cardWidth,
+                          child: _KpiAccentCard(metric: m),
+                        ),
+                      )
                       .toList(),
                 );
               },
@@ -695,9 +811,16 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                     onChanged: (v) => setState(() => _search = v),
                     decoration: InputDecoration(
                       hintText: 'Search by name, email, employee ID...',
-                      prefixIcon: const Icon(Icons.search, size: 18, color: AppColors.textSecondary),
+                      prefixIcon: const Icon(
+                        Icons.search,
+                        size: 18,
+                        color: AppColors.textSecondary,
+                      ),
                       isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(999),
                         borderSide: const BorderSide(color: AppColors.border),
@@ -708,7 +831,10 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(999),
-                        borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                        borderSide: const BorderSide(
+                          color: AppColors.primary,
+                          width: 1.5,
+                        ),
                       ),
                     ),
                   );
@@ -768,9 +894,12 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                         child: IconButton(
                           padding: EdgeInsets.zero,
                           tooltip: _gridView ? 'Table View' : 'Card Grid View',
-                          onPressed: () => setState(() => _gridView = !_gridView),
+                          onPressed: () =>
+                              setState(() => _gridView = !_gridView),
                           icon: Icon(
-                            _gridView ? Icons.table_rows_outlined : Icons.grid_view_outlined,
+                            _gridView
+                                ? Icons.table_rows_outlined
+                                : Icons.grid_view_outlined,
                             size: 18,
                             color: AppColors.textSecondary,
                           ),
@@ -802,7 +931,11 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
             const SizedBox(height: 18),
             Row(
               children: [
-                const Icon(Icons.groups_outlined, size: 19, color: AppColors.primary),
+                const Icon(
+                  Icons.groups_outlined,
+                  size: 19,
+                  color: AppColors.primary,
+                ),
                 const SizedBox(width: 8),
                 const Text(
                   'Employee Records',
@@ -814,7 +947,10 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                 ),
                 const SizedBox(width: 10),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.primarySoft,
                     borderRadius: BorderRadius.circular(999),
@@ -833,7 +969,11 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                 IconButton(
                   tooltip: 'Refresh Records',
                   onPressed: _fetchUsers,
-                  icon: const Icon(Icons.refresh, size: 19, color: AppColors.textSecondary),
+                  icon: const Icon(
+                    Icons.refresh,
+                    size: 19,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ],
             ),
@@ -849,14 +989,19 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                 decoration: BoxDecoration(
                   color: AppColors.surface,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.danger.withValues(alpha: 0.4)),
+                  border: Border.all(
+                    color: AppColors.danger.withValues(alpha: 0.4),
+                  ),
                 ),
                 child: Row(
                   children: [
                     const Icon(Icons.error_outline, color: AppColors.danger),
                     const SizedBox(width: 12),
                     Expanded(child: Text(_error!)),
-                    OutlinedButton(onPressed: _fetchUsers, child: const Text('Retry')),
+                    OutlinedButton(
+                      onPressed: _fetchUsers,
+                      child: const Text('Retry'),
+                    ),
                   ],
                 ),
               )
@@ -870,11 +1015,18 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                 ),
                 child: const Column(
                   children: [
-                    Icon(Icons.people_outline, size: 38, color: AppColors.textSecondary),
+                    Icon(
+                      Icons.people_outline,
+                      size: 38,
+                      color: AppColors.textSecondary,
+                    ),
                     SizedBox(height: 10),
                     Text(
                       'No matching employees found',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ],
                 ),
@@ -916,20 +1068,37 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                     child: Column(
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 13,
+                          ),
                           decoration: const BoxDecoration(
                             color: AppColors.canvas,
-                            borderRadius: BorderRadius.vertical(top: Radius.circular(15)),
+                            borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(15),
+                            ),
                           ),
                           child: const Row(
                             children: [
-                              Expanded(flex: 2, child: _TableHeader('EMP ID / USER ID')),
-                              Expanded(flex: 3, child: _TableHeader('USER DETAILS')),
-                              Expanded(flex: 2, child: _TableHeader('DEPARTMENT')),
+                              Expanded(
+                                flex: 2,
+                                child: _TableHeader('EMP ID / USER ID'),
+                              ),
+                              Expanded(
+                                flex: 3,
+                                child: _TableHeader('USER DETAILS'),
+                              ),
+                              Expanded(
+                                flex: 2,
+                                child: _TableHeader('DEPARTMENT'),
+                              ),
                               Expanded(flex: 2, child: _TableHeader('ROLE(S)')),
                               Expanded(flex: 2, child: _TableHeader('STATUS')),
                               Expanded(flex: 2, child: _TableHeader('JOINED')),
-                              SizedBox(width: 156, child: _TableHeader('ACTIONS')),
+                              SizedBox(
+                                width: 156,
+                                child: _TableHeader('ACTIONS'),
+                              ),
                             ],
                           ),
                         ),
@@ -939,9 +1108,12 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                           _EmployeeTableRow(
                             user: filtered[i],
                             currentUserEmail: session.email,
-                            joinedLabel: _formatJoined(filtered[i]['created_at']),
+                            joinedLabel: _formatJoined(
+                              filtered[i]['created_at'],
+                            ),
                             onView: () => _openViewUserDialog(filtered[i]),
-                            onEdit: () => _openUserDialog(existing: filtered[i]),
+                            onEdit: () =>
+                                _openUserDialog(existing: filtered[i]),
                             onResend: () => _resendInvite(filtered[i]),
                             onDelete: () => _deleteUser(filtered[i]),
                           ),
@@ -988,7 +1160,11 @@ class _HeaderBannerCard extends StatelessWidget {
                   color: AppColors.primarySoft,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(Icons.people_outline, color: AppColors.primary, size: 22),
+                child: const Icon(
+                  Icons.people_outline,
+                  color: AppColors.primary,
+                  size: 22,
+                ),
               ),
               const SizedBox(width: 14),
               const Expanded(
@@ -1006,7 +1182,10 @@ class _HeaderBannerCard extends StatelessWidget {
                     SizedBox(height: 2),
                     Text(
                       'Manage team members, employee credentials, roles, and department permissions.',
-                      style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -1020,7 +1199,11 @@ class _HeaderBannerCard extends StatelessWidget {
             children: [
               OutlinedButton.icon(
                 onPressed: onPermissions,
-                icon: const Icon(Icons.verified_user_outlined, size: 16, color: AppColors.primary),
+                icon: const Icon(
+                  Icons.verified_user_outlined,
+                  size: 16,
+                  color: AppColors.primary,
+                ),
                 label: const Text('Permissions'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.primary,
@@ -1038,11 +1221,7 @@ class _HeaderBannerCard extends StatelessWidget {
           if (isCompact) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                titleBlock,
-                const SizedBox(height: 14),
-                actions,
-              ],
+              children: [titleBlock, const SizedBox(height: 14), actions],
             );
           }
 
@@ -1097,7 +1276,10 @@ class _KpiAccentCard extends StatelessWidget {
             Container(width: 3.5, color: metric.accentColor),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 14,
+                ),
                 child: Row(
                   children: [
                     Container(
@@ -1107,7 +1289,11 @@ class _KpiAccentCard extends StatelessWidget {
                         color: metric.softColor,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Icon(metric.icon, color: metric.accentColor, size: 19),
+                      child: Icon(
+                        metric.icon,
+                        color: metric.accentColor,
+                        size: 19,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -1138,7 +1324,10 @@ class _KpiAccentCard extends StatelessWidget {
                       ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: metric.softColor,
                         borderRadius: BorderRadius.circular(999),
@@ -1187,7 +1376,10 @@ class _CompactFilterDropdown extends StatelessWidget {
         style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary),
         decoration: InputDecoration(
           isDense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 11,
+            vertical: 9,
+          ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
             borderSide: const BorderSide(color: AppColors.border),
@@ -1259,7 +1451,8 @@ class _EmployeeTableRow extends StatelessWidget {
     final role = (user['role'] ?? 'QA Member').toString();
     final dept = (user['department'] ?? '—').toString();
     final status = (user['status'] ?? 'Active').toString();
-    final isProtected = email.toLowerCase() == 'admin@gmail.com' ||
+    final isProtected =
+        email.toLowerCase() == 'admin@gmail.com' ||
         email.toLowerCase() == (currentUserEmail ?? '').toLowerCase();
 
     return Padding(
@@ -1271,7 +1464,10 @@ class _EmployeeTableRow extends StatelessWidget {
             child: Align(
               alignment: Alignment.centerLeft,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
                   color: AppColors.canvas,
                   borderRadius: BorderRadius.circular(8),
@@ -1321,7 +1517,10 @@ class _EmployeeTableRow extends StatelessWidget {
                       Text(
                         email,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -1343,13 +1542,20 @@ class _EmployeeTableRow extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.apartment_outlined, size: 13, color: AppColors.textSecondary),
+                    const Icon(
+                      Icons.apartment_outlined,
+                      size: 13,
+                      color: AppColors.textSecondary,
+                    ),
                     const SizedBox(width: 5),
                     Flexible(
                       child: Text(
                         dept,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
@@ -1378,11 +1584,18 @@ class _EmployeeTableRow extends StatelessWidget {
             flex: 2,
             child: Row(
               children: [
-                const Icon(Icons.calendar_today_outlined, size: 13, color: AppColors.textSecondary),
+                const Icon(
+                  Icons.calendar_today_outlined,
+                  size: 13,
+                  color: AppColors.textSecondary,
+                ),
                 const SizedBox(width: 5),
                 Text(
                   joinedLabel,
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ],
             ),
@@ -1411,9 +1624,13 @@ class _EmployeeTableRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 _SquareActionIcon(
-                  tooltip: isProtected ? 'Protected Account' : 'Delete Employee',
+                  tooltip: isProtected
+                      ? 'Protected Account'
+                      : 'Delete Employee',
                   icon: isProtected ? Icons.lock_outline : Icons.delete_outline,
-                  color: isProtected ? AppColors.textPlaceholder : AppColors.danger,
+                  color: isProtected
+                      ? AppColors.textPlaceholder
+                      : AppColors.danger,
                   onTap: isProtected ? null : onDelete,
                 ),
               ],
@@ -1476,7 +1693,10 @@ class _DetailRow extends StatelessWidget {
             width: 110,
             child: Text(
               label,
-              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.textSecondary,
+              ),
             ),
           ),
           Expanded(
@@ -1518,7 +1738,8 @@ class _EmployeeCard extends StatelessWidget {
     final role = (user['role'] ?? 'QA Member').toString();
     final dept = (user['department'] ?? '—').toString();
     final status = (user['status'] ?? 'Active').toString();
-    final isProtected = email.toLowerCase() == 'admin@gmail.com' ||
+    final isProtected =
+        email.toLowerCase() == 'admin@gmail.com' ||
         email.toLowerCase() == (currentUserEmail ?? '').toLowerCase();
 
     return Container(
@@ -1549,11 +1770,17 @@ class _EmployeeCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(
+                      name,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                     Text(
                       email,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -1572,14 +1799,21 @@ class _EmployeeCard extends StatelessWidget {
               StatusBadge(label: empId, tone: BadgeTone.neutral),
               StatusBadge(label: role, tone: BadgeTone.primary),
               StatusBadge(label: dept, tone: BadgeTone.neutral),
-              StatusBadge(label: 'Joined: $joinedLabel', tone: BadgeTone.neutral),
+              StatusBadge(
+                label: 'Joined: $joinedLabel',
+                tone: BadgeTone.neutral,
+              ),
             ],
           ),
           const Divider(height: 20),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              _SquareActionIcon(tooltip: 'View', icon: Icons.visibility_outlined, onTap: onView),
+              _SquareActionIcon(
+                tooltip: 'View',
+                icon: Icons.visibility_outlined,
+                onTap: onView,
+              ),
               const SizedBox(width: 6),
               _SquareActionIcon(
                 tooltip: 'Resend Invite',
@@ -1588,12 +1822,18 @@ class _EmployeeCard extends StatelessWidget {
                 onTap: onResend,
               ),
               const SizedBox(width: 6),
-              _SquareActionIcon(tooltip: 'Edit', icon: Icons.edit_outlined, onTap: onEdit),
+              _SquareActionIcon(
+                tooltip: 'Edit',
+                icon: Icons.edit_outlined,
+                onTap: onEdit,
+              ),
               const SizedBox(width: 6),
               _SquareActionIcon(
                 tooltip: isProtected ? 'Protected Account' : 'Delete',
                 icon: isProtected ? Icons.lock_outline : Icons.delete_outline,
-                color: isProtected ? AppColors.textPlaceholder : AppColors.danger,
+                color: isProtected
+                    ? AppColors.textPlaceholder
+                    : AppColors.danger,
                 onTap: isProtected ? null : onDelete,
               ),
             ],

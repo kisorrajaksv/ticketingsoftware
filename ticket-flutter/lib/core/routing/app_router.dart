@@ -9,6 +9,9 @@ import '../../features/dashboards/developer_dashboard_screen.dart';
 import '../../features/dashboards/manager_qa_dashboard_screen.dart';
 import '../../features/dashboards/project_lead_dashboard_screen.dart';
 import '../../features/dashboards/qa_member_dashboard_screen.dart';
+import '../../features/projects/project_workspace_screen.dart';
+import '../../features/projects/projects_screen.dart';
+import '../../features/tickets/tickets_screen.dart';
 import '../../shared/widgets/responsive_shell.dart';
 import '../../shared/widgets/status_badge.dart';
 import '../storage/auth_storage.dart';
@@ -101,20 +104,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
         GoRoute(
           path: '$prefix/projects',
-          builder: (context, state) => _ModulePlaceholderScreen(
-            title: 'Projects Catalog',
-            owner: 'Crew Member 2',
+          builder: (context, state) => ProjectsScreen(
             currentPath: state.matchedLocation,
-            moduleFolder: 'lib/features/projects/',
+          ),
+        ),
+        GoRoute(
+          path: '$prefix/projects/:projectId',
+          builder: (context, state) => ProjectWorkspaceScreen(
+            projectId: state.pathParameters['projectId'] ?? '',
+            currentPath: state.matchedLocation,
           ),
         ),
         GoRoute(
           path: '$prefix/tickets',
-          builder: (context, state) => _ModulePlaceholderScreen(
-            title: 'Defect Tickets',
-            owner: 'Crew Member 3',
+          builder: (context, state) => TicketsScreen(
             currentPath: state.matchedLocation,
-            moduleFolder: 'lib/features/tickets/',
           ),
         ),
         GoRoute(
