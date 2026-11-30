@@ -114,10 +114,10 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
 
       final actualId = '${matched['id']}';
       final results = await Future.wait([
-        dio.get<List<dynamic>>('/admin/projects/$actualId/sheets').catchError(
+        dio.get<Map<String, dynamic>>('/admin/projects/$actualId/sheets').catchError(
               (_) => Response(
                 requestOptions: RequestOptions(path: ''),
-                data: const <dynamic>[],
+                data: const <String, dynamic>{},
               ),
             ),
         dio.get<List<dynamic>>('/admin/tickets', queryParameters: {
@@ -148,7 +148,9 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
             ),
       ]);
 
-      final sheets = ((results[0].data as List?) ?? const [])
+      final sheetsPayload =
+          (results[0].data as Map?)?.cast<String, dynamic>() ?? const {};
+      final sheets = ((sheetsPayload['sheets'] as List?) ?? const [])
           .whereType<Map>()
           .map((e) => e.cast<String, dynamic>())
           .toList();
@@ -896,7 +898,127 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
             ],
           ),
         ),
+        const SizedBox(height: 16),
+        _buildModuleIndexCard(primaryInk, border, isDark),
       ],
+    );
+  }
+
+  Widget _buildModuleIndexCard(Color primaryInk, Color border, bool isDark) {
+    final moduleMap = <String, ({int total, int pass, int fail, Set<String> subs})>{};
+    for (final sheet in _sheets) {
+      final rows = (sheet['rows'] as List?) ?? const [];
+      for (final raw in rows) {
+        if (raw is! Map) continue;
+        final mod = (raw['module'] ?? raw['col_module'] ?? '').toString().trim();
+        if (mod.isEmpty) continue;
+        final sub = (raw['sub_module'] ?? '').toString().trim();
+        final status = (raw['status'] ?? '').toString().trim().toLowerCase();
+        final prev = moduleMap[mod] ?? (total: 0, pass: 0, fail: 0, subs: <String>{});
+        if (sub.isNotEmpty) prev.subs.add(sub);
+        moduleMap[mod] = (
+          total: prev.total + 1,
+          pass: prev.pass + (status == 'pass' ? 1 : 0),
+          fail: prev.fail + (status == 'fail' ? 1 : 0),
+          subs: prev.subs,
+        );
+      }
+    }
+
+    final role = ref.read(authProvider).role ?? 'Manager';
+    final projectsBase = RoleRoutes.getRolePath('/projects', role);
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkSurfaceElevated : AppColors.canvas,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.list_alt_outlined, size: 18, color: AppColors.primary),
+              const SizedBox(width: 8),
+              Text(
+                'Module Index',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  color: primaryInk,
+                ),
+              ),
+              const SizedBox(width: 8),
+              StatusBadge(
+                label: '${moduleMap.length} ${moduleMap.length == 1 ? 'Module' : 'Modules'}',
+                tone: BadgeTone.primary,
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () =>
+                    context.go('$projectsBase/${widget.projectId}/sheet'),
+                icon: const Icon(Icons.grid_on_outlined, size: 15),
+                label: const Text('Open Sheet'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (moduleMap.isEmpty)
+            const Text(
+              'No modules logged in test sheets yet. Open the Sheet module to add test cases.',
+              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+            )
+          else
+            for (var i = 0; i < moduleMap.length; i++) ...[
+              if (i > 0) Divider(height: 14, color: border),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          moduleMap.entries.elementAt(i).key,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: primaryInk,
+                          ),
+                        ),
+                        if (moduleMap.entries.elementAt(i).value.subs.isNotEmpty)
+                          Text(
+                            'Screens: ${moduleMap.entries.elementAt(i).value.subs.join(', ')}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  StatusBadge(
+                    label: '${moduleMap.entries.elementAt(i).value.total} TCs',
+                    tone: BadgeTone.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  StatusBadge(
+                    label: '${moduleMap.entries.elementAt(i).value.pass} Pass',
+                    tone: BadgeTone.success,
+                  ),
+                  if (moduleMap.entries.elementAt(i).value.fail > 0) ...[
+                    const SizedBox(width: 6),
+                    StatusBadge(
+                      label: '${moduleMap.entries.elementAt(i).value.fail} Fail',
+                      tone: BadgeTone.danger,
+                    ),
+                  ],
+                ],
+              ),
+            ],
+        ],
+      ),
     );
   }
 

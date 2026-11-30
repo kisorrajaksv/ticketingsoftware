@@ -1343,8 +1343,8 @@ app.post('/api/admin/projects', async (req, res) => {
         const leadUser = leadUserRes.rows[0];
         const assignedByName = user?.full_name || user?.email || 'Manager';
         await pool.query(
-          `INSERT INTO project_lead_assignments (project_id, project_lead_id, lead_name, lead_email, project_lead_name, project_lead_email, assigned_by, notes)
-           VALUES ($1, $2, $3, $4, $3, $4, $5, $6)`,
+          `INSERT INTO project_lead_assignments (project_id, project_lead_id, lead_name, lead_email, assigned_by, notes)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
           [
             createdProject.id,
             leadId,
@@ -1520,8 +1520,8 @@ app.put('/api/admin/projects/:id', async (req, res) => {
         const leadUser = leadUserRes.rows[0];
         const assignedByName = user?.full_name || user?.email || 'Manager';
         await pool.query(
-          `INSERT INTO project_lead_assignments (project_id, project_lead_id, lead_name, lead_email, project_lead_name, project_lead_email, assigned_by)
-           VALUES ($1, $2, $3, $4, $3, $4, $5)`,
+          `INSERT INTO project_lead_assignments (project_id, project_lead_id, lead_name, lead_email, assigned_by)
+           VALUES ($1, $2, $3, $4, $5)`,
           [
             id,
             leadId,

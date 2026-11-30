@@ -372,10 +372,10 @@ export function registerWorkflowRoutes(app, io) {
         [projectId]
       );
 
-      // Record new assignment in history with both column sets for guaranteed backwards compatibility
+      // Record new assignment in history
       await pool.query(
-        `INSERT INTO project_lead_assignments (project_id, project_lead_id, lead_name, lead_email, project_lead_name, project_lead_email, assigned_by, status, notes)
-         VALUES ($1, $2, $3, $4, $3, $4, $5, 'Active', $6)`,
+        `INSERT INTO project_lead_assignments (project_id, project_lead_id, lead_name, lead_email, assigned_by, status, notes)
+         VALUES ($1, $2, $3, $4, $5, 'Active', $6)`,
         [projectId, leadUser.id, leadUser.full_name, leadUser.email, user.full_name, notes || 'Assigned by management']
       );
 
@@ -440,10 +440,10 @@ export function registerWorkflowRoutes(app, io) {
     try {
       const result = await pool.query(
         `SELECT pla.id, pla.project_id, pla.project_lead_id,
-                COALESCE(u.full_name, pla.project_lead_name, pla.lead_name) as project_lead_name,
-                COALESCE(u.full_name, pla.project_lead_name, pla.lead_name) as lead_name,
-                COALESCE(u.email, pla.project_lead_email, pla.lead_email) as project_lead_email,
-                COALESCE(u.email, pla.project_lead_email, pla.lead_email) as lead_email,
+                COALESCE(u.full_name, pla.lead_name) as project_lead_name,
+                COALESCE(u.full_name, pla.lead_name) as lead_name,
+                COALESCE(u.email, pla.lead_email) as project_lead_email,
+                COALESCE(u.email, pla.lead_email) as lead_email,
                 pla.assigned_by, pla.assigned_at, pla.status, pla.notes
          FROM project_lead_assignments pla
          LEFT JOIN users u ON u.id = pla.project_lead_id

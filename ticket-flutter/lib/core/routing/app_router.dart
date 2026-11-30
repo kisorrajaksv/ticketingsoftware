@@ -9,6 +9,7 @@ import '../../features/dashboards/developer_dashboard_screen.dart';
 import '../../features/dashboards/manager_qa_dashboard_screen.dart';
 import '../../features/dashboards/project_lead_dashboard_screen.dart';
 import '../../features/dashboards/qa_member_dashboard_screen.dart';
+import '../../features/projects/project_sheet_screen.dart';
 import '../../features/projects/project_workspace_screen.dart';
 import '../../features/projects/projects_screen.dart';
 import '../../features/tickets/tickets_screen.dart';
@@ -118,11 +119,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
         GoRoute(
           path: '$prefix/projects/:projectId/:section',
-          builder: (context, state) => ProjectWorkspaceScreen(
-            projectId: state.pathParameters['projectId'] ?? '',
-            section: state.pathParameters['section'] ?? 'details',
-            currentPath: state.matchedLocation,
-          ),
+          builder: (context, state) {
+            final pid = state.pathParameters['projectId'] ?? '';
+            final section = state.pathParameters['section'] ?? 'details';
+            if (section == 'sheet') {
+              return ProjectSheetScreen(
+                projectId: pid,
+                currentPath: state.matchedLocation,
+              );
+            }
+            return ProjectWorkspaceScreen(
+              projectId: pid,
+              section: section,
+              currentPath: state.matchedLocation,
+            );
+          },
         ),
         GoRoute(
           path: '$prefix/tickets',
