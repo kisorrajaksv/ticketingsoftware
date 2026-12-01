@@ -1,17 +1,21 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/network/dio_client.dart';
 import '../../core/network/socket_service.dart';
 import '../../core/routing/role_routes.dart';
 import '../../core/storage/auth_storage.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/status_badge.dart';
+import 'sheet_clipboard_helper.dart';
 
 typedef _SheetSelection = ({
   int row,
@@ -48,26 +52,71 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     'Security',
     'Performance',
   ];
-  static const _statuses = ['—', 'Pass', 'Fail', 'Blocked', 'In Progress'];
+  static const _statuses = [
+    '—',
+    'Pass',
+    'Fail',
+    'Recommendation',
+    'Blocked',
+    'In Progress',
+  ];
 
   static const _textPalette = [
     Color(0xFF0F172A),
-    Color(0xFF2563EB),
-    Color(0xFF16A34A),
-    Color(0xFFDC2626),
-    Color(0xFFD97706),
-    Color(0xFF7C3AED),
+    Color(0xFFFFFFFF),
+    Color(0xFF475569),
     Color(0xFF64748B),
+    Color(0xFF1E3A8A),
+    Color(0xFF2563EB),
+    Color(0xFF0284C7),
+    Color(0xFF0D9488),
+    Color(0xFF16A34A),
+    Color(0xFFD97706),
+    Color(0xFFEA580C),
+    Color(0xFFDC2626),
+    Color(0xFFBE123C),
+    Color(0xFF7C3AED),
+    Color(0xFF4F46E5),
   ];
 
   static const _fillPalette = [
     Colors.transparent,
-    Color(0xFFEFF6FF),
-    Color(0xFFDCFCE7),
-    Color(0xFFFEE2E2),
-    Color(0xFFFEF3C7),
-    Color(0xFFF3E8FF),
+    Color(0xFF1D65A6),
+    Color(0xFF1E3A8A),
+    Color(0xFF2563EB),
+    Color(0xFF0F766E),
+    Color(0xFF15803D),
+    Color(0xFFD97706),
+    Color(0xFFDC2626),
+    Color(0xFF7C3AED),
+    Color(0xFF334155),
     Color(0xFFF1F5F9),
+    Color(0xFFE2E8F0),
+    Color(0xFFEFF6FF),
+    Color(0xFFDBEAFE),
+    Color(0xFFECFEFF),
+    Color(0xFFCCFBF1),
+    Color(0xFFDCFCE7),
+    Color(0xFFECFCCB),
+    Color(0xFFFEF3C7),
+    Color(0xFFFFEDD5),
+    Color(0xFFFEE2E2),
+    Color(0xFFFCE7F3),
+    Color(0xFFF3E8FF),
+  ];
+
+  static const _headerBlueDefault = Color(0xFF1D65A6);
+  static const _headerPalette = [
+    Color(0xFF1D65A6),
+    Color(0xFF1E3A8A),
+    Color(0xFF2563EB),
+    Color(0xFF0F766E),
+    Color(0xFF15803D),
+    Color(0xFFD97706),
+    Color(0xFFDC2626),
+    Color(0xFF7C3AED),
+    Color(0xFF334155),
+    Color(0xFFF8FAFC),
   ];
 
   static List<Map<String, dynamic>> get standardTestCaseColumns => [
@@ -80,15 +129,15 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
         {'id': 'test_data', 'label': 'Test Data', 'width': 160, 'type': 'text'},
         {'id': 'expected_result', 'label': 'Expected Result', 'width': 220, 'type': 'text'},
         {'id': 'actual_result', 'label': 'Actual Result', 'width': 220, 'type': 'text'},
-        {'id': 'status', 'label': 'Status', 'width': 130, 'type': 'status'},
-        {'id': 'test_evidence', 'label': 'Test Evidence', 'width': 160, 'type': 'text'},
+        {'id': 'status', 'label': 'Status', 'width': 135, 'type': 'status'},
+        {'id': 'test_evidence', 'label': 'Test Evidence', 'width': 195, 'type': 'image'},
         {'id': 'defect_id', 'label': 'Defect ID', 'width': 120, 'type': 'text'},
         {'id': 'severity', 'label': 'Severity', 'width': 120, 'type': 'severity'},
         {'id': 'comments', 'label': 'Comments', 'width': 190, 'type': 'text'},
         {'id': 'tested_by', 'label': 'Tested By', 'width': 140, 'type': 'text'},
         {'id': 'tested_date', 'label': 'Tested Date', 'width': 130, 'type': 'text'},
         {'id': 'revision_check', 'label': '1 st Revision check', 'width': 150, 'type': 'status'},
-        {'id': 'rev_test_evidence', 'label': 'Test Evidence', 'width': 160, 'type': 'text'},
+        {'id': 'rev_test_evidence', 'label': 'Test Evidence', 'width': 195, 'type': 'image'},
         {'id': 'rev_comments', 'label': 'Comments', 'width': 190, 'type': 'text'},
         {'id': 'rev_tested_by', 'label': 'Tested By', 'width': 140, 'type': 'text'},
         {'id': 'rev_tested_date', 'label': 'Tested Date', 'width': 130, 'type': 'text'},
@@ -141,6 +190,10 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
 
   Timer? _saveDebounce;
   StreamSubscription<SocketEvent>? _socketSub;
+  VoidCallback? _removeWebPasteListener;
+  ValueChanged<String>? _activeDialogImagePasteCallback;
+  DateTime? _lastWebImagePasteAt;
+  final Map<int, double> _autoHeightCache = {};
 
   @override
   void initState() {
@@ -187,10 +240,12 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
         _fetchAll(silent: true);
       }
     });
+    _removeWebPasteListener = registerWebImagePasteListener(_handleWebImagePaste);
   }
 
   @override
   void dispose() {
+    _removeWebPasteListener?.call();
     _saveDebounce?.cancel();
     _socketSub?.cancel();
     _formulaCtrl.dispose();
@@ -244,6 +299,290 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     return '${rowId}__$colId';
   }
 
+  String _rowHeightKey(int rowIdx, List<Map<String, dynamic>> rows) {
+    if (rowIdx >= 0 && rowIdx < rows.length) {
+      return (rows[rowIdx]['id'] ?? 'r$rowIdx').toString();
+    }
+    return 'r$rowIdx';
+  }
+
+  void _invalidateRowHeightCache([int? rowIdx]) {
+    if (rowIdx == null) {
+      _autoHeightCache.clear();
+    } else {
+      _autoHeightCache.remove(rowIdx);
+    }
+  }
+
+  double _rawColWidth(Map<String, dynamic> col) {
+    final isImg = _isImageColumn(col);
+    return ((col['width'] as num?)?.toDouble() ?? (isImg ? 195.0 : 160.0))
+        .clamp(68.0, 720.0);
+  }
+
+  double _colWidth(Map<String, dynamic> col) => _rawColWidth(col) * _zoom;
+
+  Map<String, dynamic> get _customRowHeights {
+    final raw = _formatting['__rowHeights'];
+    if (raw is Map) return raw.cast<String, dynamic>();
+    return const {};
+  }
+
+  static const double _commonRowHeight = 40.0;
+
+  double _measureWrappedRowHeight(
+    int rowIdx,
+    List<Map<String, dynamic>> cols,
+    List<Map<String, dynamic>> rows,
+  ) {
+    if (rowIdx < 0 || rowIdx >= rows.length) return _commonRowHeight;
+    final row = rows[rowIdx];
+    var maxNeeded = _commonRowHeight;
+    for (var c = 0; c < cols.length; c++) {
+      final col = cols[c];
+      final type = (col['type'] ?? 'text').toString();
+      if (type == 'priority' ||
+          type == 'severity' ||
+          type == 'test_type' ||
+          type == 'status') {
+        continue;
+      }
+      final colId = (col['id'] ?? '').toString();
+      final val = (row[colId] ?? '').toString();
+      if (val.trim().isEmpty) continue;
+      if (_isImageColumn(col) && _isImageValue(val)) continue;
+
+      final fmt = _cellFormat(rowIdx, colId);
+      final fontSize = (fmt['fontSize'] as num?)?.toDouble() ?? 12.0;
+      final fontWeight =
+          fmt['bold'] == true ? FontWeight.w700 : FontWeight.w400;
+      final fontStyle =
+          fmt['italic'] == true ? FontStyle.italic : FontStyle.normal;
+      final fontFamily = fmt['fontFamily']?.toString();
+      final rawW = _rawColWidth(col);
+      final availW = math.max(40.0, rawW - (_isImageColumn(col) ? 62.0 : 20.0));
+
+      final tp = TextPainter(
+        text: TextSpan(
+          text: val,
+          style: TextStyle(
+            fontFamily: fontFamily,
+            fontSize: fontSize,
+            fontWeight: fontWeight,
+            fontStyle: fontStyle,
+            height: 1.25,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: availW);
+
+      final needed = (tp.height + 14.0).clamp(_commonRowHeight, 480.0);
+      if (needed > maxNeeded) maxNeeded = needed;
+    }
+    return maxNeeded;
+  }
+
+  double _baseRowHeight(
+    int rowIdx,
+    List<Map<String, dynamic>> cols,
+    List<Map<String, dynamic>> rows,
+  ) {
+    if (rowIdx < 0 || rowIdx >= rows.length) return _commonRowHeight;
+    final rKey = _rowHeightKey(rowIdx, rows);
+    final custom = _customRowHeights[rKey];
+    if (custom is num) {
+      return custom.toDouble().clamp(28.0, 600.0);
+    }
+
+    // Keep common compact row height unless actively editing or cell Wrap Text is explicitly on
+    final isEditingThisRow = _editingRow == rowIdx;
+    final cached = _autoHeightCache[rowIdx];
+    if (cached != null && !isEditingThisRow) return cached;
+
+    final row = rows[rowIdx];
+    var maxNeeded = _commonRowHeight;
+    for (var c = 0; c < cols.length; c++) {
+      final col = cols[c];
+      final type = (col['type'] ?? 'text').toString();
+      if (type == 'priority' ||
+          type == 'severity' ||
+          type == 'test_type' ||
+          type == 'status') {
+        continue;
+      }
+      final colId = (col['id'] ?? '').toString();
+      final fmt = _cellFormat(rowIdx, colId);
+      final isExplicitWrap = fmt['wrap'] == true;
+      final isEditingCell = isEditingThisRow && _editingCol == c;
+      if (!isExplicitWrap && !isEditingCell) continue;
+
+      final val = isEditingCell ? _inlineCtrl.text : (row[colId] ?? '').toString();
+      if (val.trim().isEmpty) continue;
+      if (_isImageColumn(col) && _isImageValue(val)) continue;
+
+      final fontSize = (fmt['fontSize'] as num?)?.toDouble() ?? 12.0;
+      final fontWeight =
+          fmt['bold'] == true ? FontWeight.w700 : FontWeight.w400;
+      final fontStyle =
+          fmt['italic'] == true ? FontStyle.italic : FontStyle.normal;
+      final fontFamily = fmt['fontFamily']?.toString();
+      final rawW = _rawColWidth(col);
+      final availW = math.max(40.0, rawW - (_isImageColumn(col) ? 62.0 : 20.0));
+
+      if (!val.contains('\n') && val.length * (fontSize * 0.56) < availW) {
+        continue;
+      }
+
+      final tp = TextPainter(
+        text: TextSpan(
+          text: val,
+          style: TextStyle(
+            fontFamily: fontFamily,
+            fontSize: fontSize,
+            fontWeight: fontWeight,
+            fontStyle: fontStyle,
+            height: 1.25,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: availW);
+
+      final needed = (tp.height + 14.0).clamp(_commonRowHeight, 480.0);
+      if (needed > maxNeeded) maxNeeded = needed;
+    }
+
+    if (!isEditingThisRow) {
+      _autoHeightCache[rowIdx] = maxNeeded;
+    }
+    return maxNeeded;
+  }
+
+  double _rowHeight(
+    int rowIdx,
+    List<Map<String, dynamic>> cols,
+    List<Map<String, dynamic>> rows,
+  ) =>
+      _baseRowHeight(rowIdx, cols, rows) * _zoom;
+
+  void _resizeColumn(int colIdx, double deltaPx, {bool save = false}) {
+    final sheet = _activeSheet;
+    final cols = _columns.map((c) => Map<String, dynamic>.from(c)).toList();
+    if (sheet == null || colIdx < 0 || colIdx >= cols.length) return;
+    final current = _rawColWidth(cols[colIdx]);
+    final next = (current + deltaPx / _zoom).clamp(68.0, 720.0);
+    cols[colIdx] = {...cols[colIdx], 'width': next.roundToDouble()};
+    _invalidateRowHeightCache();
+    setState(() {
+      _sheets[_activeSheetIdx] = {...sheet, 'columns': cols};
+    });
+    if (save) _scheduleSave();
+  }
+
+  void _resizeRow(int rowIdx, double deltaPx, {bool save = false}) {
+    final sheet = _activeSheet;
+    final cols = _columns;
+    final rows = _rows;
+    if (sheet == null || rowIdx < 0 || rowIdx >= rows.length) return;
+    final current = _baseRowHeight(rowIdx, cols, rows);
+    final next = (current + deltaPx / _zoom).clamp(28.0, 600.0);
+    final nextFmt = Map<String, dynamic>.from(_formatting);
+    final heights = Map<String, dynamic>.from(_customRowHeights);
+    heights[_rowHeightKey(rowIdx, rows)] = next.roundToDouble();
+    nextFmt['__rowHeights'] = heights;
+    setState(() {
+      _sheets[_activeSheetIdx] = {...sheet, 'formatting': nextFmt};
+    });
+    if (save) _scheduleSave();
+  }
+
+  void _clearCustomRowHeight(int rowIdx) {
+    final sheet = _activeSheet;
+    final cols = _columns;
+    final rows = _rows;
+    if (sheet == null || rowIdx < 0 || rowIdx >= rows.length) return;
+    final rKey = _rowHeightKey(rowIdx, rows);
+    final nextFmt = Map<String, dynamic>.from(_formatting);
+    final heights = Map<String, dynamic>.from(_customRowHeights);
+
+    final currentH = _baseRowHeight(rowIdx, cols, rows);
+    final fitH = _measureWrappedRowHeight(rowIdx, cols, rows);
+    // Toggle between auto-fitted wrapped height and compact common height
+    if (heights.containsKey(rKey) && currentH >= fitH - 4 && fitH > _commonRowHeight + 4) {
+      heights.remove(rKey);
+    } else if (fitH > currentH + 4) {
+      heights[rKey] = fitH.roundToDouble();
+    } else {
+      heights.remove(rKey);
+    }
+
+    if (heights.isEmpty) {
+      nextFmt.remove('__rowHeights');
+    } else {
+      nextFmt['__rowHeights'] = heights;
+    }
+    _invalidateRowHeightCache(rowIdx);
+    setState(() {
+      _sheets[_activeSheetIdx] = {...sheet, 'formatting': nextFmt};
+    });
+    _scheduleSave();
+  }
+
+  void _autoFitColumn(int colIdx, {bool expandIfAlreadyFitting = false}) {
+    final sheet = _activeSheet;
+    final cols = _columns.map((c) => Map<String, dynamic>.from(c)).toList();
+    final rows = _rows;
+    if (sheet == null || colIdx < 0 || colIdx >= cols.length) return;
+    _pushUndoSnapshot();
+
+    final col = cols[colIdx];
+    final colId = (col['id'] ?? '').toString();
+    final currentW = _rawColWidth(col);
+    final label = (col['label'] ?? '').toString().toUpperCase();
+    final headerTp = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    var bestW = math.max(105.0, headerTp.width + 34.0);
+
+    final scanLimit = math.min(rows.length, 300);
+    for (var r = 0; r < scanLimit; r++) {
+      final val = (rows[r][colId] ?? '').toString();
+      if (val.trim().isEmpty) continue;
+      if (_isImageColumn(col) && _isImageValue(val)) {
+        bestW = math.max(bestW, 215.0);
+        continue;
+      }
+      final lines = val.split('\n');
+      for (final line in lines) {
+        final lineTrim = line.trim();
+        if (lineTrim.isEmpty) continue;
+        final tp = TextPainter(
+          text: TextSpan(
+            text: lineTrim,
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        bestW = math.max(bestW, math.min(640.0, tp.width + 36.0));
+      }
+    }
+
+    var targetW = bestW.clamp(90.0, 640.0);
+    if (expandIfAlreadyFitting && targetW <= currentW + 6.0) {
+      targetW = (currentW + 56.0).clamp(90.0, 640.0);
+    }
+
+    cols[colIdx] = {...col, 'width': targetW.roundToDouble()};
+    _invalidateRowHeightCache();
+    setState(() {
+      _sheets[_activeSheetIdx] = {...sheet, 'columns': cols};
+    });
+    _scheduleSave();
+  }
+
   Map<String, dynamic> _cellFormat(int rowIdx, String colId) {
     final raw = _formatting[_cellKey(rowIdx, colId)];
     if (raw is Map) return raw.cast<String, dynamic>();
@@ -291,6 +630,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
 
       if (!mounted) return;
       final normalized = _normalizeSheetsWithMinRows(sheetList);
+      _invalidateRowHeightCache();
       setState(() {
         _project = proj;
         _sheets = normalized.sheets;
@@ -394,6 +734,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       'formatting': Map<String, dynamic>.from(_formatting),
     });
     final prev = _undoStack.removeLast();
+    _invalidateRowHeightCache();
     setState(() {
       _sheets[_activeSheetIdx] = {
         ...sheet,
@@ -415,6 +756,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       'formatting': Map<String, dynamic>.from(_formatting),
     });
     final next = _redoStack.removeLast();
+    _invalidateRowHeightCache();
     setState(() {
       _sheets[_activeSheetIdx] = {
         ...sheet,
@@ -450,7 +792,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       builder: (ctx) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
+          constraints: const BoxConstraints(maxWidth: 400),
           child: Padding(
             padding: const EdgeInsets.all(22),
             child: Column(
@@ -466,6 +808,12 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                   controller: ctrl,
                   autofocus: true,
                   decoration: const InputDecoration(labelText: 'Sheet Name'),
+                  onSubmitted: (v) async {
+                    final name = v.trim();
+                    if (name.isEmpty) return;
+                    Navigator.of(ctx).pop();
+                    await _renameSheetTab(idx, name);
+                  },
                 ),
                 const SizedBox(height: 18),
                 Row(
@@ -477,17 +825,13 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                     ),
                     const SizedBox(width: 8),
                     ElevatedButton(
-                      onPressed: () {
+                      onPressed: () async {
                         final name = ctrl.text.trim();
                         if (name.isEmpty) return;
-                        setState(() {
-                          _sheets[idx] = {..._sheets[idx], 'sheet_name': name};
-                        });
                         Navigator.of(ctx).pop();
-                        _activeSheetIdx = idx;
-                        _saveActiveSheet();
+                        await _renameSheetTab(idx, name);
                       },
-                      child: const Text('Save'),
+                      child: const Text('Rename'),
                     ),
                   ],
                 ),
@@ -497,6 +841,1087 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
         ),
       ),
     );
+    ctrl.dispose();
+  }
+
+  Future<void> _renameSheetTab(int idx, String name) async {
+    if (idx < 0 || idx >= _sheets.length) return;
+    final sheet = _sheets[idx];
+    setState(() {
+      _sheets[idx] = {...sheet, 'sheet_name': name};
+    });
+    try {
+      final dio = ref.read(dioClientProvider).dio;
+      await dio.put(
+        '/admin/projects/${widget.projectId}/sheets/${sheet['id']}',
+        data: {
+          'sheet_name': name,
+          'columns': sheet['columns'],
+          'rows': sheet['rows'],
+          'formatting': sheet['formatting'] ?? const {},
+        },
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Renamed sheet to "$name".'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(DioClient.parseError(err).message),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteSheetTabDialog(int idx) async {
+    if (_sheets.length <= 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cannot delete the only remaining sheet tab.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    if (idx < 0 || idx >= _sheets.length) return;
+    final sheet = _sheets[idx];
+    final sheetName = (sheet['sheet_name'] ?? 'Sheet ${idx + 1}').toString();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: AppColors.dangerSoft,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.delete_outline,
+                        color: AppColors.danger,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Delete "$sheetName"?',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'This will permanently delete this sheet tab and all rows inside it. This action cannot be undone.',
+                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.danger,
+                      ),
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      child: const Text('Delete Sheet'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      final dio = ref.read(dioClientProvider).dio;
+      await dio.delete(
+        '/admin/projects/${widget.projectId}/sheets/${sheet['id']}',
+      );
+      await _fetchAll(silent: true);
+      if (mounted) {
+        setState(() {
+          if (_activeSheetIdx >= _sheets.length) {
+            _activeSheetIdx = math.max(0, _sheets.length - 1);
+          }
+          _selectedRow = 0;
+          _selectedCol = 0;
+          _syncFormulaBar();
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Deleted sheet "$sheetName".'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(DioClient.parseError(err).message),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  bool _isRowPopulated(Map<String, dynamic> row, List<Map<String, dynamic>> cols) {
+    for (final c in cols) {
+      final cid = (c['id'] ?? '').toString();
+      final val = (row[cid] ?? '').toString().trim();
+      if (val.isNotEmpty && val != '—' && val != 'Medium') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _copyRowFormatting(
+    Map<String, dynamic> srcFmt,
+    String srcRowId,
+    String dstRowId,
+    Map<String, dynamic> dstFmt,
+  ) {
+    final prefix = '${srcRowId}__';
+    for (final entry in srcFmt.entries) {
+      if (entry.key == '__rowHeights' && entry.value is Map) {
+        final hMap = (entry.value as Map);
+        final hVal = hMap[srcRowId];
+        if (hVal != null) {
+          final dstHeights = Map<String, dynamic>.from(
+            (dstFmt['__rowHeights'] as Map?)?.cast<String, dynamic>() ?? const {},
+          );
+          dstHeights[dstRowId] = hVal;
+          dstFmt['__rowHeights'] = dstHeights;
+        }
+      } else if (entry.key.startsWith(prefix)) {
+        final colPart = entry.key.substring(prefix.length);
+        dstFmt['${dstRowId}__$colPart'] = entry.value;
+      }
+    }
+  }
+
+  Future<void> _mergeSheetsDialog({int? initialTargetIdx}) async {
+    if (_sheets.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Create at least 2 sheet tabs before merging.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final selectedSourceIndices = <int>{0, if (_sheets.length > 1) 1};
+    var createNewSheet = true;
+    var targetIdx = (initialTargetIdx ?? _activeSheetIdx).clamp(0, _sheets.length - 1);
+    var deleteSourcesAfter = false;
+    final nameCtrl = TextEditingController(text: 'Merged QA Sheet');
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 500, maxHeight: 620),
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoft,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.merge_type,
+                          color: AppColors.primary,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Merge Sheets',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Combine rows & columns from selected sheet tabs into one sheet.',
+                              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: const Icon(Icons.close, size: 20),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Select Sheets to Merge (min 2)',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Flexible(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: _sheets.length,
+                        itemBuilder: (_, i) {
+                          final s = _sheets[i];
+                          final sCols = ((s['columns'] as List?) ?? const [])
+                              .whereType<Map>()
+                              .map((e) => e.cast<String, dynamic>())
+                              .toList();
+                          final sRows = ((s['rows'] as List?) ?? const [])
+                              .whereType<Map>()
+                              .map((e) => e.cast<String, dynamic>())
+                              .toList();
+                          final used = sRows.where((r) => _isRowPopulated(r, sCols)).length;
+                          final checked = selectedSourceIndices.contains(i);
+                          return CheckboxListTile(
+                            dense: true,
+                            value: checked,
+                            onChanged: (v) {
+                              setLocal(() {
+                                if (v == true) {
+                                  selectedSourceIndices.add(i);
+                                } else {
+                                  selectedSourceIndices.remove(i);
+                                }
+                              });
+                            },
+                            title: Text(
+                              (s['sheet_name'] ?? 'Sheet ${i + 1}').toString(),
+                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                            ),
+                            subtitle: Text(
+                              '$used populated row(s) • ${sCols.length} columns',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Text('Create New Sheet'),
+                          selected: createNewSheet,
+                          onSelected: (_) => setLocal(() => createNewSheet = true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Text('Append to Existing'),
+                          selected: !createNewSheet,
+                          onSelected: (_) => setLocal(() => createNewSheet = false),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (createNewSheet)
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Merged Sheet Name',
+                        hintText: 'e.g. Combined Test Suite',
+                      ),
+                    )
+                  else
+                    DropdownButtonFormField<int>(
+                      initialValue: targetIdx,
+                      decoration: const InputDecoration(labelText: 'Target Sheet'),
+                      items: [
+                        for (var i = 0; i < _sheets.length; i++)
+                          DropdownMenuItem(
+                            value: i,
+                            child: Text(
+                              (_sheets[i]['sheet_name'] ?? 'Sheet ${i + 1}').toString(),
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setLocal(() => targetIdx = v);
+                      },
+                    ),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: deleteSourcesAfter,
+                    onChanged: (v) => setLocal(() => deleteSourcesAfter = v == true),
+                    title: const Text(
+                      'Delete source sheet tabs after merging',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        onPressed: selectedSourceIndices.length < 2
+                            ? null
+                            : () async {
+                                Navigator.of(ctx).pop();
+                                await _executeMergeSheets(
+                                  sourceIndices: selectedSourceIndices.toList()..sort(),
+                                  createNewSheet: createNewSheet,
+                                  newSheetName: nameCtrl.text.trim().isEmpty
+                                      ? 'Merged QA Sheet'
+                                      : nameCtrl.text.trim(),
+                                  targetIdx: targetIdx,
+                                  deleteSourcesAfter: deleteSourcesAfter,
+                                );
+                              },
+                        icon: const Icon(Icons.merge_type, size: 17),
+                        label: const Text('Merge Sheets'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+  }
+
+  Future<void> _executeMergeSheets({
+    required List<int> sourceIndices,
+    required bool createNewSheet,
+    required String newSheetName,
+    required int targetIdx,
+    required bool deleteSourcesAfter,
+  }) async {
+    try {
+      final dio = ref.read(dioClientProvider).dio;
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final mergedCols = <Map<String, dynamic>>[];
+      final seenColIds = <String>{};
+      final mergedRows = <Map<String, dynamic>>[];
+      final mergedFmt = <String, dynamic>{};
+
+      if (!createNewSheet) {
+        final target = _sheets[targetIdx];
+        final tCols = ((target['columns'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e.cast<String, dynamic>()))
+            .toList();
+        for (final c in tCols) {
+          final id = (c['id'] ?? '').toString();
+          if (seenColIds.add(id)) mergedCols.add(c);
+        }
+        final tFmt = (target['formatting'] as Map?)?.cast<String, dynamic>() ?? const {};
+        final tRows = ((target['rows'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e.cast<String, dynamic>()))
+            .toList();
+        for (final r in tRows) {
+          if (_isRowPopulated(r, mergedCols)) {
+            final rowId = (r['id'] ?? 'row_${ts}_${mergedRows.length}').toString();
+            mergedRows.add({...r, 'id': rowId});
+            _copyRowFormatting(tFmt, rowId, rowId, mergedFmt);
+          }
+        }
+      }
+
+      for (final idx in sourceIndices) {
+        if (!createNewSheet && idx == targetIdx) continue;
+        final src = _sheets[idx];
+        final sCols = ((src['columns'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e.cast<String, dynamic>()))
+            .toList();
+        for (final c in sCols) {
+          final id = (c['id'] ?? '').toString();
+          if (seenColIds.add(id)) mergedCols.add(c);
+        }
+        final sFmt = (src['formatting'] as Map?)?.cast<String, dynamic>() ?? const {};
+        final sRows = ((src['rows'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e.cast<String, dynamic>()))
+            .toList();
+        for (final r in sRows) {
+          if (!_isRowPopulated(r, sCols)) continue;
+          final srcRowId = (r['id'] ?? '').toString();
+          final dstRowId = 'row_${ts}_${mergedRows.length}';
+          final nextRow = <String, dynamic>{...r, 'id': dstRowId};
+          mergedRows.add(nextRow);
+          if (srcRowId.isNotEmpty) {
+            _copyRowFormatting(sFmt, srcRowId, dstRowId, mergedFmt);
+          }
+        }
+      }
+
+      while (mergedRows.length < 200) {
+        mergedRows.add(_buildEmptyRow(mergedRows.length, mergedCols, baseTs: ts));
+      }
+
+      if (createNewSheet) {
+        await dio.post(
+          '/admin/projects/${widget.projectId}/sheets',
+          data: {
+            'sheet_name': newSheetName,
+            'columns': mergedCols,
+            'rows': mergedRows,
+            'formatting': mergedFmt,
+          },
+        );
+      } else {
+        final target = _sheets[targetIdx];
+        await dio.put(
+          '/admin/projects/${widget.projectId}/sheets/${target['id']}',
+          data: {
+            'sheet_name': target['sheet_name'],
+            'columns': mergedCols,
+            'rows': mergedRows,
+            'formatting': mergedFmt,
+          },
+        );
+      }
+
+      if (deleteSourcesAfter) {
+        for (final idx in sourceIndices) {
+          if (!createNewSheet && idx == targetIdx) continue;
+          final idToDelete = _sheets[idx]['id'];
+          if (idToDelete != null) {
+            await dio.delete('/admin/projects/${widget.projectId}/sheets/$idToDelete');
+          }
+        }
+      }
+
+      await _fetchAll(silent: true);
+      if (mounted) {
+        setState(() {
+          _activeSheetIdx = createNewSheet
+              ? math.max(0, _sheets.length - 1)
+              : targetIdx.clamp(0, math.max(0, _sheets.length - 1));
+          _invalidateRowHeightCache();
+          _syncFormulaBar();
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              createNewSheet
+                  ? 'Merged ${sourceIndices.length} sheets into "$newSheetName".'
+                  : 'Merged selected sheets into "${_sheets[_activeSheetIdx]['sheet_name']}".',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(DioClient.parseError(err).message),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _splitSheetDialog(int sheetIdx) async {
+    if (sheetIdx < 0 || sheetIdx >= _sheets.length) return;
+    final srcSheet = _sheets[sheetIdx];
+    final srcName = (srcSheet['sheet_name'] ?? 'Sheet ${sheetIdx + 1}').toString();
+    final cols = ((srcSheet['columns'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e.cast<String, dynamic>()))
+        .toList();
+    final rows = ((srcSheet['rows'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e.cast<String, dynamic>()))
+        .toList();
+    if (rows.isEmpty) return;
+
+    var lastPopulated = 0;
+    for (var i = 0; i < rows.length; i++) {
+      if (_isRowPopulated(rows[i], cols)) lastPopulated = i;
+    }
+
+    final defaultFrom = (_selectedRow + 1).clamp(1, rows.length);
+    final defaultTo = math.max(defaultFrom, lastPopulated + 1);
+    final fromCtrl = TextEditingController(text: '$defaultFrom');
+    final toCtrl = TextEditingController(text: '$defaultTo');
+    final nameCtrl = TextEditingController(text: '$srcName (Split)');
+    var moveRows = true;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final parsedFrom = int.tryParse(fromCtrl.text.trim()) ?? defaultFrom;
+          final parsedTo = int.tryParse(toCtrl.text.trim()) ?? defaultTo;
+          final validRange = parsedFrom >= 1 &&
+              parsedTo >= parsedFrom &&
+              parsedTo <= rows.length;
+          final count = validRange ? (parsedTo - parsedFrom + 1) : 0;
+
+          return Dialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Padding(
+                padding: const EdgeInsets.all(22),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: AppColors.primarySoft,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.call_split,
+                            color: AppColors.primary,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Split "$srcName"',
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Total rows: ${rows.length} (last populated row: ${lastPopulated + 1})',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          icon: const Icon(Icons.close, size: 20),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: fromCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Split From Row #',
+                              hintText: 'e.g. 15',
+                            ),
+                            onChanged: (_) => setLocal(() {}),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: toCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'To Row #',
+                              hintText: 'e.g. 50',
+                            ),
+                            onChanged: (_) => setLocal(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'New Split Sheet Name',
+                        hintText: 'e.g. Module 2 QA',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: moveRows,
+                      onChanged: (v) => setLocal(() => moveRows = v == true),
+                      title: const Text(
+                        'Move rows (remove split rows from original sheet)',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: validRange ? AppColors.primarySoft : AppColors.dangerSoft,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        validRange
+                            ? 'Rows $parsedFrom to $parsedTo ($count row${count == 1 ? '' : 's'}) will be ${moveRows ? 'moved' : 'copied'} into "${nameCtrl.text.trim().isEmpty ? '$srcName (Split)' : nameCtrl.text.trim()}".'
+                            : 'Enter a valid range between Row 1 and Row ${rows.length}.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: validRange ? AppColors.primary : AppColors.danger,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('Cancel'),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton.icon(
+                          onPressed: !validRange
+                              ? null
+                              : () async {
+                                  Navigator.of(ctx).pop();
+                                  await _executeSplitSheet(
+                                    sheetIdx: sheetIdx,
+                                    fromRowOneBased: parsedFrom,
+                                    toRowOneBased: parsedTo,
+                                    newSheetName: nameCtrl.text.trim().isEmpty
+                                        ? '$srcName (Split)'
+                                        : nameCtrl.text.trim(),
+                                    moveRows: moveRows,
+                                  );
+                                },
+                          icon: const Icon(Icons.call_split, size: 17),
+                          label: const Text('Split Sheet'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    fromCtrl.dispose();
+    toCtrl.dispose();
+    nameCtrl.dispose();
+  }
+
+  Future<void> _executeSplitSheet({
+    required int sheetIdx,
+    required int fromRowOneBased,
+    required int toRowOneBased,
+    required String newSheetName,
+    required bool moveRows,
+  }) async {
+    final srcSheet = _sheets[sheetIdx];
+    final cols = ((srcSheet['columns'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e.cast<String, dynamic>()))
+        .toList();
+    final rows = ((srcSheet['rows'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e.cast<String, dynamic>()))
+        .toList();
+    final srcFmt = Map<String, dynamic>.from(
+      (srcSheet['formatting'] as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+
+    final startIdx = (fromRowOneBased - 1).clamp(0, rows.length - 1);
+    final endIdx = (toRowOneBased - 1).clamp(startIdx, rows.length - 1);
+    final ts = DateTime.now().millisecondsSinceEpoch;
+
+    final splitRows = <Map<String, dynamic>>[];
+    final splitFmt = <String, dynamic>{};
+
+    for (var i = startIdx; i <= endIdx; i++) {
+      final origRow = rows[i];
+      final oldId = (origRow['id'] ?? '').toString();
+      final newId = 'row_${ts}_${splitRows.length}';
+      splitRows.add({...origRow, 'id': newId});
+      if (oldId.isNotEmpty) {
+        _copyRowFormatting(srcFmt, oldId, newId, splitFmt);
+      }
+    }
+    while (splitRows.length < 200) {
+      splitRows.add(_buildEmptyRow(splitRows.length, cols, baseTs: ts));
+    }
+
+    try {
+      final dio = ref.read(dioClientProvider).dio;
+      await dio.post(
+        '/admin/projects/${widget.projectId}/sheets',
+        data: {
+          'sheet_name': newSheetName,
+          'columns': cols,
+          'rows': splitRows,
+          'formatting': splitFmt,
+        },
+      );
+
+      if (moveRows) {
+        final remainingRows = <Map<String, dynamic>>[
+          ...rows.sublist(0, startIdx),
+          ...rows.sublist(endIdx + 1),
+        ];
+        while (remainingRows.length < 200) {
+          remainingRows.add(
+            _buildEmptyRow(remainingRows.length, cols, baseTs: ts + 100),
+          );
+        }
+        await dio.put(
+          '/admin/projects/${widget.projectId}/sheets/${srcSheet['id']}',
+          data: {
+            'sheet_name': srcSheet['sheet_name'],
+            'columns': cols,
+            'rows': remainingRows,
+            'formatting': srcFmt,
+          },
+        );
+      }
+
+      await _fetchAll(silent: true);
+      if (mounted) {
+        setState(() {
+          _activeSheetIdx = math.max(0, _sheets.length - 1);
+          _selectedRow = 0;
+          _selectedCol = 0;
+          _invalidateRowHeightCache();
+          _syncFormulaBar();
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Split Rows $fromRowOneBased–$toRowOneBased into "$newSheetName".',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(DioClient.parseError(err).message),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _showSheetTabMenu(int idx, {Offset? globalPos}) async {
+    if (idx < 0 || idx >= _sheets.length) return;
+    final pos = globalPos ?? const Offset(160, 620);
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(pos.dx, pos.dy - 190, pos.dx + 1, pos.dy),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      items: [
+        const PopupMenuItem(
+          value: 'rename',
+          height: 36,
+          child: Row(
+            children: [
+              Icon(Icons.edit_outlined, size: 16),
+              SizedBox(width: 8),
+              Text('Rename Sheet', style: TextStyle(fontSize: 13)),
+            ],
+          ),
+        ),
+        const PopupMenuItem(
+          value: 'split',
+          height: 36,
+          child: Row(
+            children: [
+              Icon(Icons.call_split, size: 16),
+              SizedBox(width: 8),
+              Text('Split Sheet from Row...', style: TextStyle(fontSize: 13)),
+            ],
+          ),
+        ),
+        if (_sheets.length >= 2)
+          const PopupMenuItem(
+            value: 'merge',
+            height: 36,
+            child: Row(
+              children: [
+                Icon(Icons.merge_type, size: 16),
+                SizedBox(width: 8),
+                Text('Merge Sheets...', style: TextStyle(fontSize: 13)),
+              ],
+            ),
+          ),
+        const PopupMenuDivider(height: 6),
+        PopupMenuItem(
+          value: 'delete',
+          enabled: _sheets.length > 1,
+          height: 36,
+          child: Row(
+            children: [
+              Icon(
+                Icons.delete_outline,
+                size: 16,
+                color: _sheets.length > 1 ? AppColors.danger : AppColors.textMuted,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Delete Sheet',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: _sheets.length > 1 ? AppColors.danger : AppColors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    switch (action) {
+      case 'rename':
+        await _renameSheetTabDialog(idx);
+      case 'split':
+        await _splitSheetDialog(idx);
+      case 'merge':
+        await _mergeSheetsDialog(initialTargetIdx: idx);
+      case 'delete':
+        await _deleteSheetTabDialog(idx);
+    }
+  }
+
+  static const String _imageFormulaPlaceholder =
+      '📷 [Image Evidence] — click cell to Preview, Paste, or Replace';
+
+  bool _isFailStatus(String v) {
+    final s = v.trim().toLowerCase();
+    return s == 'fail' || s == 'failed';
+  }
+
+  bool _isRecommendStatus(String v) {
+    final s = v.trim().toLowerCase();
+    return s == 'recommend' || s == 'recommended' || s == 'recommendation';
+  }
+
+  bool _isIssueStatus(String v) => _isFailStatus(v) || _isRecommendStatus(v);
+
+  bool _isImageColumn(Map<String, dynamic> col) {
+    final id = (col['id'] ?? '').toString().toLowerCase();
+    final type = (col['type'] ?? '').toString().toLowerCase();
+    return type == 'image' ||
+        id == 'test_evidence' ||
+        id.startsWith('rev_test_evidence') ||
+        id.contains('screenshot') ||
+        id.contains('evidence');
+  }
+
+  bool _isImageValue(String val) {
+    final v = val.trim().toLowerCase();
+    if (v.isEmpty) return false;
+    return v.startsWith('data:image/') ||
+        v.startsWith('/uploads/') ||
+        v.startsWith('http://') ||
+        v.startsWith('https://');
+  }
+
+  String _resolveImageUrl(String val) {
+    final v = val.trim();
+    if (v.startsWith('/')) {
+      final base = AppConfig.apiBaseUrl.replaceAll(RegExp(r'/+$'), '');
+      return '$base$v';
+    }
+    return v;
+  }
+
+  Uint8List? _decodeBase64DataUri(String uri) {
+    final idx = uri.indexOf(',');
+    if (idx < 0 || idx + 1 >= uri.length) return null;
+    try {
+      return base64Decode(uri.substring(idx + 1).trim());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  int? _targetEvidenceColForRow(int rowIdx, int selectedCol) {
+    final cols = _columns;
+    if (cols.isEmpty) return null;
+    if (selectedCol >= 0 &&
+        selectedCol < cols.length &&
+        _isImageColumn(cols[selectedCol])) {
+      return selectedCol;
+    }
+    for (var i = 0; i < cols.length; i++) {
+      if ((cols[i]['id'] ?? '').toString() == 'test_evidence') return i;
+    }
+    for (var i = 0; i < cols.length; i++) {
+      if (_isImageColumn(cols[i])) return i;
+    }
+    return null;
+  }
+
+  void _handleWebImagePaste(String dataUrl) {
+    if (!mounted) return;
+    _lastWebImagePasteAt = DateTime.now();
+
+    if (_activeDialogImagePasteCallback != null) {
+      _activeDialogImagePasteCallback!(dataUrl);
+      return;
+    }
+
+    final role = ref.read(authProvider).role;
+    if (!_canEdit(role) || _editingRow != null) return;
+    final cols = _columns;
+    final rows = _rows;
+    if (cols.isEmpty || rows.isEmpty || _selectedRow >= rows.length) return;
+
+    final targetCol = _targetEvidenceColForRow(_selectedRow, _selectedCol);
+    if (targetCol == null || targetCol >= cols.length) return;
+    final colId = (cols[targetCol]['id'] ?? '').toString();
+    final colLabel = (cols[targetCol]['label'] ?? 'Test Evidence').toString();
+    _updateCellValue(_selectedRow, colId, dataUrl);
+    _selectCell(_selectedRow, targetCol);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Pasted evidence image into Row ${_selectedRow + 1} ($colLabel).',
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _pickAndInsertImageForCell(int rowIdx, int colIdx) async {
+    final cols = _columns;
+    final rows = _rows;
+    if (rowIdx < 0 ||
+        rowIdx >= rows.length ||
+        colIdx < 0 ||
+        colIdx >= cols.length) {
+      return;
+    }
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 88,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (bytes.isEmpty) return;
+
+      final dotIdx = picked.name.lastIndexOf('.');
+      final ext = dotIdx >= 0
+          ? picked.name.substring(dotIdx + 1).toLowerCase()
+          : 'png';
+      final mime = switch (ext) {
+        'jpg' || 'jpeg' => 'jpeg',
+        'webp' => 'webp',
+        'gif' => 'gif',
+        _ => 'png',
+      };
+      final dataUrl = 'data:image/$mime;base64,${base64Encode(bytes)}';
+      final colId = (cols[colIdx]['id'] ?? '').toString();
+      _updateCellValue(rowIdx, colId, dataUrl);
+      _selectCell(rowIdx, colIdx);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Inserted image "${picked.name}" into ${_colLetter(colIdx)}${rowIdx + 1}.',
+            ),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not read image: $err'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    }
   }
 
   void _syncFormulaBar() {
@@ -507,15 +1932,23 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       return;
     }
     final colId = (cols[_selectedCol]['id'] ?? '').toString();
-    _formulaCtrl.text = (rows[_selectedRow][colId] ?? '').toString();
+    final raw = (rows[_selectedRow][colId] ?? '').toString();
+    _formulaCtrl.text = raw.trim().toLowerCase().startsWith('data:image/')
+        ? _imageFormulaPlaceholder
+        : raw;
   }
 
   void _ensureCellVisible(int row, int col) {
-    final rowHeight = 38 * _zoom;
-    if (_vBodyScroll.hasClients) {
+    final cols = _columns;
+    final rows = _rows;
+    if (_vBodyScroll.hasClients && rows.isNotEmpty) {
       final pos = _vBodyScroll.position;
-      final cellTop = row * rowHeight;
-      final cellBottom = cellTop + rowHeight;
+      double cellTop = 0;
+      for (var i = 0; i < row && i < rows.length; i++) {
+        cellTop += _rowHeight(i, cols, rows);
+      }
+      final cellHeight = row < rows.length ? _rowHeight(row, cols, rows) : 38 * _zoom;
+      final cellBottom = cellTop + cellHeight;
       if (cellTop < pos.pixels) {
         _vBodyScroll.jumpTo(cellTop.clamp(0.0, pos.maxScrollExtent));
       } else if (cellBottom > pos.pixels + pos.viewportDimension) {
@@ -525,17 +1958,11 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       }
     }
     if (_hBodyScroll.hasClients) {
-      final cols = _columns;
       double cellLeft = 0;
       for (var i = 0; i < col && i < cols.length; i++) {
-        cellLeft +=
-            (((cols[i]['width'] as num?)?.toDouble() ?? 160).clamp(100, 320)) *
-                _zoom;
+        cellLeft += _colWidth(cols[i]);
       }
-      final cellWidth = col < cols.length
-          ? (((cols[col]['width'] as num?)?.toDouble() ?? 160).clamp(100, 320)) *
-              _zoom
-          : 160.0;
+      final cellWidth = col < cols.length ? _colWidth(cols[col]) : 160.0 * _zoom;
       final cellRight = cellLeft + cellWidth;
       final pos = _hBodyScroll.position;
       if (cellLeft < pos.pixels) {
@@ -834,9 +2261,15 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     if (rawRows is! List || rowIdx < 0 || rowIdx >= rawRows.length) return;
 
     if (!recordUndo) {
+      final prevH = _autoHeightCache[rowIdx];
       final row = rawRows[rowIdx];
       if (row is Map) {
         row[colId] = value;
+      }
+      _invalidateRowHeightCache(rowIdx);
+      final nextH = _baseRowHeight(rowIdx, _columns, _rows);
+      if (prevH != null && prevH != nextH && mounted) {
+        setState(() {});
       }
       _scheduleSave();
       return;
@@ -848,6 +2281,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     );
     if (rowIdx >= rows.length) return;
     rows[rowIdx] = Map<String, dynamic>.from(rows[rowIdx])..[colId] = value;
+    _invalidateRowHeightCache(rowIdx);
 
     _sheets[_activeSheetIdx] = {...sheet, 'rows': rows};
     if (rebuild && mounted) {
@@ -872,6 +2306,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
         return copy;
       }).toList();
       _formulaCtrl.clear();
+      _invalidateRowHeightCache();
       setState(() => _sheets[_activeSheetIdx] = {...sheet, 'rows': nextRows});
       _scheduleSave();
       return;
@@ -888,6 +2323,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       }
       nextRows[rIdx] = cleared;
       _formulaCtrl.clear();
+      _invalidateRowHeightCache(rIdx);
       setState(() => _sheets[_activeSheetIdx] = {...sheet, 'rows': nextRows});
       _scheduleSave();
       return;
@@ -904,6 +2340,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
         return copy;
       }).toList();
       _formulaCtrl.clear();
+      _invalidateRowHeightCache();
       setState(() => _sheets[_activeSheetIdx] = {...sheet, 'rows': nextRows});
       _scheduleSave();
       return;
@@ -957,6 +2394,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       patchCell(_selectedRow, _selectedCol);
     }
 
+    _invalidateRowHeightCache();
     setState(() {
       _sheets[_activeSheetIdx] = {...sheet, 'formatting': nextFmt};
     });
@@ -971,6 +2409,176 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     _updateSelectedFormatting({flag: !current});
   }
 
+  void _setColumnHeaderColor(
+    int colIdx,
+    Color bgColor, {
+    bool applyToAll = false,
+  }) {
+    final sheet = _activeSheet;
+    final cols = _columns.map((c) => Map<String, dynamic>.from(c)).toList();
+    if (sheet == null || cols.isEmpty) return;
+    _pushUndoSnapshot();
+    final bgInt = bgColor.toARGB32();
+    final fgInt =
+        bgColor.computeLuminance() > 0.55 ? 0xFF0F172A : 0xFFFFFFFF;
+    if (applyToAll) {
+      for (var i = 0; i < cols.length; i++) {
+        cols[i] = {...cols[i], 'headerBg': bgInt, 'headerColor': fgInt};
+      }
+    } else if (colIdx >= 0 && colIdx < cols.length) {
+      cols[colIdx] = {...cols[colIdx], 'headerBg': bgInt, 'headerColor': fgInt};
+    }
+    setState(() {
+      _sheets[_activeSheetIdx] = {...sheet, 'columns': cols};
+    });
+    _scheduleSave();
+  }
+
+  Future<void> _openColumnColorDialog(int colIdx) async {
+    final cols = _columns;
+    if (colIdx < 0 || colIdx >= cols.length) return;
+    final colLabel = (cols[colIdx]['label'] ?? _colLetter(colIdx)).toString();
+    var applyAllHeaders = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.palette_outlined, color: AppColors.primary, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Column Colors — $colLabel',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Column Header Fill Color',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _headerPalette
+                        .map(
+                          (color) => InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () {
+                              _setColumnHeaderColor(
+                                colIdx,
+                                color,
+                                applyToAll: applyAllHeaders,
+                              );
+                            },
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: color,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: AppColors.border, width: 1.5),
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: applyAllHeaders,
+                    onChanged: (v) => setLocal(() => applyAllHeaders = v ?? false),
+                    title: const Text(
+                      'Apply header color to all columns',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const Divider(height: 16),
+                  const Text(
+                    'Fill All Cells in This Column',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _fillPalette
+                        .map(
+                          (color) => InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () {
+                              _selectEntireCol(colIdx);
+                              final isClear = color == Colors.transparent;
+                              final darkFill = !isClear && color.computeLuminance() < 0.35;
+                              _updateSelectedFormatting({
+                                'bgColor': isClear ? null : color.toARGB32(),
+                                if (darkFill) 'color': 0xFFFFFFFF,
+                                if (isClear) 'color': null,
+                              });
+                            },
+                            child: Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                color: color == Colors.transparent ? Colors.white : color,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: color == Colors.transparent
+                                  ? const Icon(Icons.block, size: 13, color: AppColors.danger)
+                                  : null,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      ElevatedButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('Done'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _clearSelectedFormatting() {
     final sheet = _activeSheet;
     final cols = _columns;
@@ -979,7 +2587,9 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     _pushUndoSnapshot();
     final nextFmt = Map<String, dynamic>.from(_formatting);
     if (_fullSheetSelected) {
+      final savedHeights = nextFmt['__rowHeights'];
       nextFmt.clear();
+      if (savedHeights != null) nextFmt['__rowHeights'] = savedHeights;
     } else if (_fullSelectedRow != null) {
       final r = _fullSelectedRow!;
       for (var c = 0; c < cols.length; c++) {
@@ -994,6 +2604,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       final colId = (cols[_selectedCol]['id'] ?? '').toString();
       nextFmt.remove(_cellKey(_selectedRow, colId));
     }
+    _invalidateRowHeightCache();
     setState(() {
       _sheets[_activeSheetIdx] = {...sheet, 'formatting': nextFmt};
     });
@@ -1159,6 +2770,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       }
     }
 
+    _invalidateRowHeightCache();
     setState(() {
       _editingRow = null;
       _editingCol = null;
@@ -1184,11 +2796,58 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     }
   }
 
-  Future<void> _pasteToSelectedCell() async {
+  Future<void> _pasteToSelectedCell({bool tryImageFirst = true}) async {
     if (_selectedRow >= _rows.length || _selectedCol >= _columns.length) return;
+    if (_lastWebImagePasteAt != null &&
+        DateTime.now().difference(_lastWebImagePasteAt!).inMilliseconds < 400) {
+      return;
+    }
+
+    final cols = _columns;
+    final col = cols[_selectedCol];
+    if (tryImageFirst && _isImageColumn(col)) {
+      final clipImg = await readClipboardImageDataUrl();
+      if (clipImg != null && clipImg.isNotEmpty) {
+        final colId = (col['id'] ?? '').toString();
+        _updateCellValue(_selectedRow, colId, clipImg);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Pasted screenshot into ${_colLetter(_selectedCol)}${_selectedRow + 1}.'),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+        return;
+      }
+    }
+
     final data = await Clipboard.getData('text/plain');
     final text = data?.text ?? '';
-    if (text.isEmpty) return;
+    if (text.isEmpty) {
+      if (tryImageFirst) {
+        final clipImg = await readClipboardImageDataUrl();
+        if (clipImg != null && clipImg.isNotEmpty) {
+          final targetCol = _targetEvidenceColForRow(_selectedRow, _selectedCol);
+          if (targetCol != null && targetCol < cols.length) {
+            final colId = (cols[targetCol]['id'] ?? '').toString();
+            _updateCellValue(_selectedRow, colId, clipImg);
+            _selectCell(_selectedRow, targetCol);
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Pasted screenshot into Row ${_selectedRow + 1} Test Evidence.'),
+                  behavior: SnackBarBehavior.floating,
+                  duration: const Duration(seconds: 2),
+                ),
+              );
+            }
+          }
+        }
+      }
+      return;
+    }
     _applyPastedText(text, startRow: _selectedRow, startCol: _selectedCol);
   }
 
@@ -1203,6 +2862,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       final bv = (b[colId] ?? '').toString().toLowerCase();
       return ascending ? av.compareTo(bv) : bv.compareTo(av);
     });
+    _invalidateRowHeightCache();
     setState(() {
       _sheets[_activeSheetIdx] = {...sheet, 'rows': rows};
       _syncFormulaBar();
@@ -1391,7 +3051,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     if (revNum <= 1) {
       return [
         {'id': 'revision_check', 'label': '1 st Revision check', 'width': 150, 'type': 'status'},
-        {'id': 'rev_test_evidence', 'label': 'Test Evidence', 'width': 160, 'type': 'text'},
+        {'id': 'rev_test_evidence', 'label': 'Test Evidence', 'width': 195, 'type': 'image'},
         {'id': 'rev_comments', 'label': 'Comments', 'width': 190, 'type': 'text'},
         {'id': 'rev_tested_by', 'label': 'Tested By', 'width': 140, 'type': 'text'},
         {'id': 'rev_tested_date', 'label': 'Tested Date', 'width': 130, 'type': 'text'},
@@ -1400,7 +3060,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     final ord = _ordinal(revNum);
     return [
       {'id': 'revision_check_$revNum', 'label': '$ord Revision check', 'width': 155, 'type': 'status'},
-      {'id': 'rev_test_evidence_$revNum', 'label': '$ord Rev Evidence', 'width': 160, 'type': 'text'},
+      {'id': 'rev_test_evidence_$revNum', 'label': '$ord Rev Evidence', 'width': 195, 'type': 'image'},
       {'id': 'rev_comments_$revNum', 'label': '$ord Rev Comments', 'width': 190, 'type': 'text'},
       {'id': 'rev_tested_by_$revNum', 'label': '$ord Rev Tested By', 'width': 140, 'type': 'text'},
       {'id': 'rev_tested_date_$revNum', 'label': '$ord Rev Date', 'width': 130, 'type': 'text'},
@@ -1482,8 +3142,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     _selectCell(_selectedRow, idx);
     double offset = 0;
     for (var i = 0; i < idx; i++) {
-      offset += (((cols[i]['width'] as num?)?.toDouble() ?? 160).clamp(100, 320)) *
-          _zoom;
+      offset += _colWidth(cols[i]);
     }
     if (_hBodyScroll.hasClients) {
       _hBodyScroll.animateTo(
@@ -1632,14 +3291,52 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     final items = <PopupMenuEntry<String>>[];
 
     if (targetType == 'cell') {
+      final col = (c >= 0 && c < _columns.length) ? _columns[c] : null;
+      final isImgCol = col != null && _isImageColumn(col);
+      final cellVal = (col != null && r >= 0 && r < _rows.length)
+          ? (_rows[r][col['id']] ?? '').toString()
+          : '';
+      final hasImg = _isImageValue(cellVal);
+
       if (canEdit) {
-        items.addAll(const [
-          PopupMenuItem(value: 'row_above', height: 34, child: Text('Insert Row Above', style: TextStyle(fontSize: 12.5))),
-          PopupMenuItem(value: 'row_below', height: 34, child: Text('Insert Row Below', style: TextStyle(fontSize: 12.5))),
-          PopupMenuItem(value: 'col_left', height: 34, child: Text('Insert Column Left', style: TextStyle(fontSize: 12.5))),
-          PopupMenuItem(value: 'col_right', height: 34, child: Text('Insert Column Right', style: TextStyle(fontSize: 12.5))),
-          PopupMenuDivider(height: 6),
+        items.addAll([
+          if (isImgCol || _targetEvidenceColForRow(r, c) != null) ...[
+            const PopupMenuItem(
+              value: 'insert_img',
+              height: 34,
+              child: Text('Insert / Upload Evidence Image', style: TextStyle(fontSize: 12.5)),
+            ),
+            const PopupMenuItem(
+              value: 'paste_img',
+              height: 34,
+              child: Text('Paste Screenshot Image', style: TextStyle(fontSize: 12.5)),
+            ),
+          ],
+          if (isImgCol || hasImg)
+            PopupMenuItem(
+              value: 'view_img',
+              height: 34,
+              child: Text(
+                hasImg ? 'Preview / Manage Evidence' : 'Open Evidence Studio',
+                style: const TextStyle(fontSize: 12.5),
+              ),
+            ),
+          if (isImgCol || hasImg || _targetEvidenceColForRow(r, c) != null)
+            const PopupMenuDivider(height: 6),
+          const PopupMenuItem(value: 'row_above', height: 34, child: Text('Insert Row Above', style: TextStyle(fontSize: 12.5))),
+          const PopupMenuItem(value: 'row_below', height: 34, child: Text('Insert Row Below', style: TextStyle(fontSize: 12.5))),
+          const PopupMenuItem(value: 'col_left', height: 34, child: Text('Insert Column Left', style: TextStyle(fontSize: 12.5))),
+          const PopupMenuItem(value: 'col_right', height: 34, child: Text('Insert Column Right', style: TextStyle(fontSize: 12.5))),
+          const PopupMenuDivider(height: 6),
         ]);
+      } else if (hasImg || isImgCol) {
+        items.add(
+          const PopupMenuItem(
+            value: 'view_img',
+            height: 34,
+            child: Text('Preview Evidence Image', style: TextStyle(fontSize: 12.5)),
+          ),
+        );
       }
       items.addAll([
         const PopupMenuItem(value: 'copy', height: 34, child: Text('Copy Cell', style: TextStyle(fontSize: 12.5))),
@@ -1654,6 +3351,8 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     } else if (targetType == 'row') {
       if (canEdit) {
         items.addAll(const [
+          PopupMenuItem(value: 'fit_row', height: 34, child: Text('Auto-fit Row Height', style: TextStyle(fontSize: 12.5))),
+          PopupMenuDivider(height: 6),
           PopupMenuItem(value: 'row_above', height: 34, child: Text('Insert Row Above', style: TextStyle(fontSize: 12.5))),
           PopupMenuItem(value: 'row_below', height: 34, child: Text('Insert Row Below', style: TextStyle(fontSize: 12.5))),
           PopupMenuDivider(height: 6),
@@ -1663,6 +3362,9 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     } else if (targetType == 'col') {
       if (canEdit) {
         items.addAll(const [
+          PopupMenuItem(value: 'col_color', height: 34, child: Text('Column & Header Colors...', style: TextStyle(fontSize: 12.5))),
+          PopupMenuItem(value: 'fit_col', height: 34, child: Text('Auto-fit Column Width', style: TextStyle(fontSize: 12.5))),
+          PopupMenuDivider(height: 6),
           PopupMenuItem(value: 'col_left', height: 34, child: Text('Insert Column Left', style: TextStyle(fontSize: 12.5))),
           PopupMenuItem(value: 'col_right', height: 34, child: Text('Insert Column Right', style: TextStyle(fontSize: 12.5))),
           PopupMenuDivider(height: 6),
@@ -1689,6 +3391,21 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     if (action == null) return;
     _selectCell(r, c);
     switch (action) {
+      case 'col_color':
+        await _openColumnColorDialog(c);
+      case 'fit_row':
+        _clearCustomRowHeight(r);
+      case 'fit_col':
+        _autoFitColumn(c);
+      case 'insert_img':
+        final targetCol = _targetEvidenceColForRow(r, c) ?? c;
+        await _pickAndInsertImageForCell(r, targetCol);
+      case 'paste_img':
+        final targetCol = _targetEvidenceColForRow(r, c) ?? c;
+        _selectCell(r, targetCol);
+        await _pasteToSelectedCell(tryImageFirst: true);
+      case 'view_img':
+        await _openEvidenceDialog(r, c, canEdit: canEdit);
       case 'row_above':
         _addRows(1, insertAt: r);
       case 'row_below':
@@ -2035,26 +3752,38 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
 
   Future<void> _raiseTicketForFailedRow(int rowIdx) async {
     final rows = _rows;
+    final cols = _columns;
     if (rowIdx < 0 || rowIdx >= rows.length) return;
     final row = rows[rowIdx];
+    final statusCol = cols.where((c) => c['type'] == 'status').firstOrNull;
+    final statusColId = (statusCol?['id'] ?? 'status').toString();
+    final rowStatus = (row[statusColId] ?? '').toString();
+    final isRec = _isRecommendStatus(rowStatus);
     final title = (row['test_scenario'] ??
             row['title'] ??
             row['test_case'] ??
-            'Failed QA Test Case #${rowIdx + 1}')
+            '${isRec ? 'Recommendation' : 'Failed QA Test Case'} #${rowIdx + 1}')
         .toString()
         .trim();
     final severity = (row['severity'] ?? row['priority'] ?? 'High').toString();
+    final evidence = (row['test_evidence'] ?? row['col_screenshot'] ?? '').toString().trim();
+    final hasImageEvidence = _isImageValue(evidence);
+    final extraEvidenceNote =
+        (!hasImageEvidence && evidence.isNotEmpty) ? '\nEvidence Note: $evidence' : '';
 
     try {
       final dio = ref.read(dioClientProvider).dio;
       final res = await dio.post<Map<String, dynamic>>('/admin/tickets', data: {
-        'title': title.isEmpty ? 'Failed Test Case #${rowIdx + 1}' : title,
+        'title': title.isEmpty
+            ? '${isRec ? 'Recommendation' : 'Failed Test Case'} #${rowIdx + 1}'
+            : title,
         'description':
-            'Expected: ${row['expected_result'] ?? '—'}\nActual: ${row['actual_result'] ?? '—'}\nSteps: ${row['test_steps'] ?? '—'}',
+            'Expected: ${row['expected_result'] ?? '—'}\nActual: ${row['actual_result'] ?? '—'}\nSteps: ${row['test_steps'] ?? '—'}$extraEvidenceNote',
         'project_id': int.tryParse(widget.projectId),
         'severity': severity,
         'priority': severity,
-        'type': 'Bug',
+        'type': isRec ? 'Recommendation' : 'Bug',
+        if (hasImageEvidence) 'attachments': [evidence],
       });
       final ticketCode =
           (res.data?['ticket']?['ticket_code'] ?? 'TCK-NEW').toString();
@@ -2114,6 +3843,9 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     final surface = isDark ? AppColors.darkSurface : AppColors.surface;
     final canvas = isDark ? AppColors.darkCanvas : AppColors.canvas;
     final border = isDark ? AppColors.darkBorder : AppColors.border;
+    final gridBorder =
+        isDark ? const Color(0xFF475569) : const Color(0xFF94A3B8);
+    final headerGridBorder = const Color(0xFF64748B);
     final primaryInk = isDark ? Colors.white : AppColors.textPrimary;
 
     final projectsBase = RoleRoutes.getRolePath('/projects', role);
@@ -2124,28 +3856,41 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
 
     var passed = 0;
     var failed = 0;
+    var recommended = 0;
     var totalExecuted = 0;
-    int? firstFailedWithoutTicket;
+    int? firstIssueWithoutTicket;
+    var firstIssueIsRecommend = false;
     final statusCol = cols.where((c) => c['type'] == 'status').firstOrNull;
     final statusColId = (statusCol?['id'] ?? 'status').toString();
     for (var i = 0; i < rows.length; i++) {
-      final v = (rows[i][statusColId] ?? '').toString().toLowerCase();
+      final v = (rows[i][statusColId] ?? '').toString().trim().toLowerCase();
       if (v == 'pass') {
         passed++;
         totalExecuted++;
-      } else if (v == 'fail') {
+      } else if (_isFailStatus(v)) {
         failed++;
         totalExecuted++;
         final defId = (rows[i]['defect_id'] ?? '').toString().trim();
-        if (defId.isEmpty && firstFailedWithoutTicket == null) {
-          firstFailedWithoutTicket = i;
+        if (defId.isEmpty && firstIssueWithoutTicket == null) {
+          firstIssueWithoutTicket = i;
+          firstIssueIsRecommend = false;
+        }
+      } else if (_isRecommendStatus(v)) {
+        recommended++;
+        totalExecuted++;
+        final defId = (rows[i]['defect_id'] ?? '').toString().trim();
+        if (defId.isEmpty && firstIssueWithoutTicket == null) {
+          firstIssueWithoutTicket = i;
+          firstIssueIsRecommend = true;
         }
       } else if (v == 'blocked' || v == 'in progress') {
         totalExecuted++;
       }
     }
     final passPct = totalExecuted > 0 ? ((passed * 100) / totalExecuted).round() : 0;
-    final issuesCount = _projectTickets.isNotEmpty ? _projectTickets.length : failed;
+    final issuesCount = _projectTickets.isNotEmpty
+        ? _projectTickets.length
+        : (failed + recommended);
 
     final activeColId = _selectedCol < cols.length
         ? (cols[_selectedCol]['id'] ?? '').toString()
@@ -2156,7 +3901,6 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
 
     final rowNumColWidth = 50 * _zoom;
     final headerHeight = 26.0 + 36.0;
-    final rowHeight = 38 * _zoom;
 
     return Scaffold(
       backgroundColor: canvas,
@@ -2291,6 +4035,13 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                       StatusBadge(label: '• Pass: $passPct%', tone: BadgeTone.success),
                       const SizedBox(width: 8),
                       StatusBadge(label: '• Issues: $issuesCount', tone: BadgeTone.danger),
+                      if (recommended > 0) ...[
+                        const SizedBox(width: 8),
+                        StatusBadge(
+                          label: '• Recommend: $recommended',
+                          tone: BadgeTone.warning,
+                        ),
+                      ],
                       const SizedBox(width: 8),
                       InkWell(
                         borderRadius: BorderRadius.circular(20),
@@ -2301,14 +4052,23 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      if (firstFailedWithoutTicket != null)
+                      if (firstIssueWithoutTicket != null)
                         ElevatedButton.icon(
                           onPressed: () =>
-                              _raiseTicketForFailedRow(firstFailedWithoutTicket!),
-                          icon: const Icon(Icons.bug_report_outlined, size: 15),
-                          label: const Text('Raise Ticket'),
+                              _raiseTicketForFailedRow(firstIssueWithoutTicket!),
+                          icon: Icon(
+                            firstIssueIsRecommend
+                                ? Icons.lightbulb_outline
+                                : Icons.bug_report_outlined,
+                            size: 15,
+                          ),
+                          label: Text(
+                            firstIssueIsRecommend ? 'Raise Recommend' : 'Raise Ticket',
+                          ),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.danger,
+                            backgroundColor: firstIssueIsRecommend
+                                ? AppColors.warning
+                                : AppColors.danger,
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           ),
                         )
@@ -2466,24 +4226,57 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                             onTap: () => _toggleFormatFlag('strikethrough'),
                           ),
                           PopupMenuButton<int>(
-                            tooltip: 'Text Color',
+                            tooltip: 'Text Color (Cell / Row / Column)',
                             onSelected: (c) => _updateSelectedFormatting({'color': c}),
                             itemBuilder: (_) => [
                               PopupMenuItem<int>(
                                 enabled: false,
-                                child: Wrap(
-                                  spacing: 8,
-                                  children: _textPalette
-                                      .map(
-                                        (col) => InkWell(
-                                          onTap: () {
-                                            Navigator.of(context).pop();
-                                            _updateSelectedFormatting({'color': col.toARGB32()});
-                                          },
-                                          child: CircleAvatar(radius: 11, backgroundColor: col),
+                                child: SizedBox(
+                                  width: 220,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Text(
+                                        'Text Color (Cell / Row / Col)',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textSecondary,
                                         ),
-                                      )
-                                      .toList(),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: _textPalette
+                                            .map(
+                                              (col) => InkWell(
+                                                onTap: () {
+                                                  Navigator.of(context).pop();
+                                                  _updateSelectedFormatting({
+                                                    'color': col.toARGB32(),
+                                                  });
+                                                },
+                                                child: Container(
+                                                  width: 22,
+                                                  height: 22,
+                                                  decoration: BoxDecoration(
+                                                    color: col,
+                                                    shape: BoxShape.circle,
+                                                    border: Border.all(
+                                                      color: col == Colors.white
+                                                          ? AppColors.border
+                                                          : Colors.transparent,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                            .toList(),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
@@ -2493,38 +4286,126 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                             ),
                           ),
                           PopupMenuButton<int>(
-                            tooltip: 'Fill Color',
+                            tooltip: 'Fill Color (Cell / Row / Column / Header)',
                             onSelected: (c) => _updateSelectedFormatting({'bgColor': c}),
                             itemBuilder: (_) => [
                               PopupMenuItem<int>(
                                 enabled: false,
-                                child: Wrap(
-                                  spacing: 8,
-                                  children: _fillPalette
-                                      .map(
-                                        (col) => InkWell(
-                                          onTap: () {
+                                child: SizedBox(
+                                  width: 244,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Text(
+                                        'Fill Color (Cell / Row / Column)',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: _fillPalette
+                                            .map(
+                                              (col) => InkWell(
+                                                onTap: () {
+                                                  Navigator.of(context).pop();
+                                                  final isClear = col == Colors.transparent;
+                                                  final isDarkFill = !isClear &&
+                                                      col.computeLuminance() < 0.35;
+                                                  _updateSelectedFormatting({
+                                                    'bgColor':
+                                                        isClear ? null : col.toARGB32(),
+                                                    if (isDarkFill) 'color': 0xFFFFFFFF,
+                                                    if (isClear) 'color': null,
+                                                  });
+                                                },
+                                                child: Container(
+                                                  width: 22,
+                                                  height: 22,
+                                                  decoration: BoxDecoration(
+                                                    color: col == Colors.transparent
+                                                        ? Colors.white
+                                                        : col,
+                                                    shape: BoxShape.circle,
+                                                    border: Border.all(color: border),
+                                                  ),
+                                                  child: col == Colors.transparent
+                                                      ? const Icon(
+                                                          Icons.block,
+                                                          size: 13,
+                                                          color: AppColors.textMuted,
+                                                        )
+                                                      : null,
+                                                ),
+                                              ),
+                                            )
+                                            .toList(),
+                                      ),
+                                      const Divider(height: 16),
+                                      const Text(
+                                        'Column Header Bar Color (Active / All)',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: _headerPalette
+                                            .map(
+                                              (col) => InkWell(
+                                                onTap: () {
+                                                  Navigator.of(context).pop();
+                                                  _setColumnHeaderColor(
+                                                    _selectedCol,
+                                                    col,
+                                                    applyToAll: _fullSheetSelected,
+                                                  );
+                                                },
+                                                child: Container(
+                                                  width: 22,
+                                                  height: 22,
+                                                  decoration: BoxDecoration(
+                                                    color: col,
+                                                    shape: BoxShape.circle,
+                                                    border: Border.all(color: border),
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                            .toList(),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Align(
+                                        alignment: Alignment.centerRight,
+                                        child: TextButton(
+                                          onPressed: () {
                                             Navigator.of(context).pop();
-                                            _updateSelectedFormatting({
-                                              'bgColor': col == Colors.transparent
-                                                  ? null
-                                                  : col.toARGB32(),
-                                            });
+                                            _openColumnColorDialog(_selectedCol);
                                           },
-                                          child: Container(
-                                            width: 22,
-                                            height: 22,
-                                            decoration: BoxDecoration(
-                                              color: col == Colors.transparent
-                                                  ? Colors.white
-                                                  : col,
-                                              shape: BoxShape.circle,
-                                              border: Border.all(color: border),
+                                          style: TextButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 2,
                                             ),
+                                            minimumSize: const Size(0, 26),
+                                          ),
+                                          child: const Text(
+                                            'More Column Options...',
+                                            style: TextStyle(fontSize: 11.5),
                                           ),
                                         ),
-                                      )
-                                      .toList(),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
@@ -2571,7 +4452,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                             onTap: () => _updateSelectedFormatting({'verticalAlign': 'bottom'}),
                           ),
                           _ToolIconBtn(
-                            tooltip: 'Wrap Text',
+                            tooltip: 'Wrap Text (Auto-fit Rows)',
                             icon: Icons.wrap_text,
                             active: activeFmt['wrap'] == true,
                             onTap: () => _toggleFormatFlag('wrap'),
@@ -2593,10 +4474,27 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                             onTap: _cutSelectedCell,
                           ),
                           _ToolIconBtn(
-                            tooltip: 'Paste Cell (Ctrl+V)',
+                            tooltip: 'Paste Cell / Image (Ctrl+V)',
                             icon: Icons.paste_outlined,
                             onTap: _pasteToSelectedCell,
                           ),
+                          if (canEdit)
+                            _ToolIconBtn(
+                              tooltip: 'Insert Test Evidence Image',
+                              icon: Icons.add_photo_alternate_outlined,
+                              onTap: () {
+                                final targetCol = _targetEvidenceColForRow(
+                                      _selectedRow,
+                                      _selectedCol,
+                                    ) ??
+                                    _selectedCol;
+                                _openEvidenceDialog(
+                                  _selectedRow,
+                                  targetCol,
+                                  canEdit: canEdit,
+                                );
+                              },
+                            ),
                           _ToolIconBtn(
                             tooltip: 'Sort Column A-Z',
                             icon: Icons.sort_by_alpha,
@@ -2801,6 +4699,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                           contentPadding: EdgeInsets.symmetric(vertical: 6),
                         ),
                         onChanged: (val) {
+                          if (val == _imageFormulaPlaceholder) return;
                           if (val.contains('\t')) {
                             _applyPastedText(
                               val,
@@ -2811,6 +4710,11 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                           }
                           if (_selectedRow < rows.length && _selectedCol < cols.length) {
                             final colId = (cols[_selectedCol]['id'] ?? '').toString();
+                            final existing = (rows[_selectedRow][colId] ?? '').toString();
+                            if (existing.trim().toLowerCase().startsWith('data:image/') &&
+                                val.startsWith('📷 [Image Evidence]')) {
+                              return;
+                            }
                             _updateCellValue(_selectedRow, colId, val, recordUndo: false);
                           }
                         },
@@ -3077,21 +4981,21 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                                             width: rowNumColWidth,
                                             height: 26,
                                             bg: canvas,
-                                            borderColor: border,
+                                            borderColor: headerGridBorder,
                                             child: const SizedBox.shrink(),
                                           ),
                                           _GridCellBox(
                                             width: rowNumColWidth,
                                             height: 36,
-                                            bg: canvas,
-                                            borderColor: border,
+                                            bg: _headerBlueDefault,
+                                            borderColor: Colors.white.withValues(alpha: 0.4),
                                             child: const Center(
                                               child: Text(
                                                 '#',
                                                 style: TextStyle(
-                                                  fontSize: 11.5,
+                                                  fontSize: 12,
                                                   fontWeight: FontWeight.w800,
-                                                  color: AppColors.textSecondary,
+                                                  color: Colors.white,
                                                 ),
                                               ),
                                             ),
@@ -3105,100 +5009,157 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                                         scrollDirection: Axis.horizontal,
                                         child: ValueListenableBuilder<_SheetSelection>(
                                           valueListenable: _selectionNotifier,
-                                          builder: (_, sel, _) => Column(
+                                          builder: (_, sel, _) => Row(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
-                                              Row(
-                                                children: [
-                                                  for (var c = 0; c < cols.length; c++)
-                                                    GestureDetector(
-                                                      onTap: () => _selectEntireCol(c),
-                                                      onSecondaryTapDown: (d) => _showGridContextMenu(
-                                                        d.globalPosition,
-                                                        targetType: 'col',
-                                                        colIdx: c,
-                                                        canEdit: canEdit,
-                                                      ),
-                                                      onLongPressStart: (d) => _showGridContextMenu(
-                                                        d.globalPosition,
-                                                        targetType: 'col',
-                                                        colIdx: c,
-                                                        canEdit: canEdit,
-                                                      ),
-                                                      child: _GridCellBox(
-                                                        width: (((cols[c]['width'] as num?)?.toDouble() ??
-                                                                    160)
-                                                                .clamp(100, 320)) *
-                                                            _zoom,
-                                                        height: 26,
-                                                        bg: (sel.fullSheet || sel.fullCol == c)
-                                                            ? AppColors.primary
-                                                            : sel.col == c
-                                                                ? AppColors.primarySoft
-                                                                : canvas,
-                                                        borderColor: border,
-                                                        child: Center(
-                                                          child: Text(
-                                                            _colLetter(c),
-                                                            style: TextStyle(
-                                                              fontSize: 11,
-                                                              fontWeight: FontWeight.w700,
-                                                              color: (sel.fullSheet || sel.fullCol == c)
-                                                                  ? Colors.white
-                                                                  : sel.col == c
-                                                                      ? AppColors.primary
-                                                                      : AppColors.textSecondary,
+                                              for (var c = 0; c < cols.length; c++)
+                                                SizedBox(
+                                                  width: _colWidth(cols[c]),
+                                                  height: headerHeight,
+                                                  child: Stack(
+                                                    children: [
+                                                      Column(
+                                                        children: [
+                                                          GestureDetector(
+                                                            onTap: () => _selectEntireCol(c),
+                                                            onDoubleTap: () => _autoFitColumn(
+                                                              c,
+                                                              expandIfAlreadyFitting: true,
                                                             ),
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                ],
-                                              ),
-                                              Row(
-                                                children: [
-                                                  for (var c = 0; c < cols.length; c++)
-                                                    GestureDetector(
-                                                      onTap: () => _selectEntireCol(c),
-                                                      onSecondaryTapDown: (d) => _showGridContextMenu(
-                                                        d.globalPosition,
-                                                        targetType: 'col',
-                                                        colIdx: c,
-                                                        canEdit: canEdit,
-                                                      ),
-                                                      child: _GridCellBox(
-                                                        width: (((cols[c]['width'] as num?)?.toDouble() ??
-                                                                    160)
-                                                                .clamp(100, 320)) *
-                                                            _zoom,
-                                                        height: 36,
-                                                        bg: (sel.fullSheet || sel.fullCol == c)
-                                                            ? AppColors.primarySoft
-                                                            : canvas,
-                                                        borderColor: border,
-                                                        padding: const EdgeInsets.symmetric(
-                                                          horizontal: 10,
-                                                        ),
-                                                        child: Align(
-                                                          alignment: Alignment.centerLeft,
-                                                          child: Text(
-                                                            (cols[c]['label'] ?? '')
-                                                                .toString()
-                                                                .toUpperCase(),
-                                                            overflow: TextOverflow.ellipsis,
-                                                            style: TextStyle(
-                                                              fontSize: 11,
-                                                              fontWeight: FontWeight.w800,
-                                                              color: (sel.fullSheet || sel.fullCol == c)
+                                                            onSecondaryTapDown: (d) =>
+                                                                _showGridContextMenu(
+                                                              d.globalPosition,
+                                                              targetType: 'col',
+                                                              colIdx: c,
+                                                              canEdit: canEdit,
+                                                            ),
+                                                            onLongPressStart: (d) =>
+                                                                _showGridContextMenu(
+                                                              d.globalPosition,
+                                                              targetType: 'col',
+                                                              colIdx: c,
+                                                              canEdit: canEdit,
+                                                            ),
+                                                            child: _GridCellBox(
+                                                              width: _colWidth(cols[c]),
+                                                              height: 26,
+                                                              bg: (sel.fullSheet || sel.fullCol == c)
                                                                   ? AppColors.primary
-                                                                  : primaryInk,
+                                                                  : sel.col == c
+                                                                      ? AppColors.primarySoft
+                                                                      : canvas,
+                                                              borderColor: headerGridBorder,
+                                                              child: Center(
+                                                                child: Text(
+                                                                  _colLetter(c),
+                                                                  style: TextStyle(
+                                                                    fontSize: 11,
+                                                                    fontWeight: FontWeight.w700,
+                                                                    color: (sel.fullSheet ||
+                                                                            sel.fullCol == c)
+                                                                        ? Colors.white
+                                                                        : sel.col == c
+                                                                            ? AppColors.primary
+                                                                            : AppColors.textSecondary,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          GestureDetector(
+                                                            onTap: () => _selectEntireCol(c),
+                                                            onDoubleTap: () => _autoFitColumn(
+                                                              c,
+                                                              expandIfAlreadyFitting: true,
+                                                            ),
+                                                            onSecondaryTapDown: (d) =>
+                                                                _showGridContextMenu(
+                                                              d.globalPosition,
+                                                              targetType: 'col',
+                                                              colIdx: c,
+                                                              canEdit: canEdit,
+                                                            ),
+                                                            child: Builder(
+                                                              builder: (_) {
+                                                                final headerBg = cols[c]['headerBg'] is int
+                                                                    ? Color(cols[c]['headerBg'] as int)
+                                                                    : _headerBlueDefault;
+                                                                final isLightHeader =
+                                                                    headerBg.computeLuminance() > 0.55;
+                                                                final headerFg = cols[c]['headerColor'] is int
+                                                                    ? Color(cols[c]['headerColor'] as int)
+                                                                    : (isLightHeader
+                                                                        ? primaryInk
+                                                                        : Colors.white);
+                                                                final isColSel = sel.fullSheet || sel.fullCol == c;
+                                                                return _GridCellBox(
+                                                                  width: _colWidth(cols[c]),
+                                                                  height: 36,
+                                                                  bg: isColSel
+                                                                      ? Color.lerp(headerBg, Colors.black, 0.14) ?? headerBg
+                                                                      : headerBg,
+                                                                  borderColor: isColSel
+                                                                      ? Colors.white
+                                                                      : (isLightHeader
+                                                                          ? headerGridBorder
+                                                                          : Colors.white.withValues(alpha: 0.45)),
+                                                                  borderWidth: isColSel ? 1.5 : 1,
+                                                                  padding: const EdgeInsets.symmetric(
+                                                                    horizontal: 10,
+                                                                  ),
+                                                                  child: Align(
+                                                                    alignment: Alignment.centerLeft,
+                                                                    child: Text(
+                                                                      (cols[c]['label'] ?? '').toString(),
+                                                                      overflow: TextOverflow.ellipsis,
+                                                                      style: TextStyle(
+                                                                        fontSize: 12,
+                                                                        fontWeight: FontWeight.w700,
+                                                                        color: headerFg,
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                );
+                                                              },
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                      Positioned(
+                                                        top: 0,
+                                                        bottom: 0,
+                                                        right: 0,
+                                                        width: 9,
+                                                        child: MouseRegion(
+                                                          cursor: SystemMouseCursors.resizeColumn,
+                                                          child: GestureDetector(
+                                                            behavior: HitTestBehavior.translucent,
+                                                            onDoubleTap: () => _autoFitColumn(
+                                                              c,
+                                                              expandIfAlreadyFitting: true,
+                                                            ),
+                                                            onHorizontalDragUpdate: (d) =>
+                                                                _resizeColumn(c, d.delta.dx),
+                                                            onHorizontalDragEnd: (_) {
+                                                              if (canEdit) _scheduleSave();
+                                                            },
+                                                            child: Align(
+                                                              alignment: Alignment.centerRight,
+                                                              child: Container(
+                                                                width: 2,
+                                                                margin: const EdgeInsets.symmetric(
+                                                                  vertical: 6,
+                                                                ),
+                                                                color: AppColors.border
+                                                                    .withValues(alpha: 0.55),
+                                                              ),
                                                             ),
                                                           ),
                                                         ),
                                                       ),
-                                                    ),
-                                                ],
-                                              ),
+                                                    ],
+                                                  ),
+                                                ),
                                             ],
                                           ),
                                         ),
@@ -3217,51 +5178,86 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                                       child: ListView.builder(
                                         controller: _vRowNumScroll,
                                         itemCount: rows.length,
-                                        itemExtent: rowHeight,
+                                        itemExtentBuilder: (index, _) =>
+                                            _rowHeight(index, cols, rows),
                                         addAutomaticKeepAlives: false,
-                                        itemBuilder: (_, r) => _RowSelectionBuilder(
-                                          rowIdx: r,
-                                          selection: _selectionNotifier,
-                                          builder: (_, sel) => GestureDetector(
-                                            onTap: () => _selectEntireRow(r),
-                                            onSecondaryTapDown: (d) => _showGridContextMenu(
-                                              d.globalPosition,
-                                              targetType: 'row',
-                                              rowIdx: r,
-                                              canEdit: canEdit,
-                                            ),
-                                            onLongPressStart: (d) => _showGridContextMenu(
-                                              d.globalPosition,
-                                              targetType: 'row',
-                                              rowIdx: r,
-                                              canEdit: canEdit,
-                                            ),
-                                            child: _GridCellBox(
+                                        itemBuilder: (_, r) {
+                                          final rHeight = _rowHeight(r, cols, rows);
+                                          return _RowSelectionBuilder(
+                                            rowIdx: r,
+                                            selection: _selectionNotifier,
+                                            builder: (_, sel) => SizedBox(
                                               width: rowNumColWidth,
-                                              height: rowHeight,
-                                              bg: (sel.fullSheet ||
-                                                      sel.fullRow == r ||
-                                                      sel.row == r)
-                                                  ? AppColors.primary
-                                                  : canvas,
-                                              borderColor: border,
-                                              child: Center(
-                                                child: Text(
-                                                  '${r + 1}',
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: (sel.fullSheet ||
-                                                            sel.fullRow == r ||
-                                                            sel.row == r)
-                                                        ? Colors.white
-                                                        : AppColors.textSecondary,
+                                              height: rHeight,
+                                              child: Stack(
+                                                children: [
+                                                  GestureDetector(
+                                                    onTap: () => _selectEntireRow(r),
+                                                    onDoubleTap: () => _clearCustomRowHeight(r),
+                                                    onSecondaryTapDown: (d) =>
+                                                        _showGridContextMenu(
+                                                      d.globalPosition,
+                                                      targetType: 'row',
+                                                      rowIdx: r,
+                                                      canEdit: canEdit,
+                                                    ),
+                                                    onLongPressStart: (d) =>
+                                                        _showGridContextMenu(
+                                                      d.globalPosition,
+                                                      targetType: 'row',
+                                                      rowIdx: r,
+                                                      canEdit: canEdit,
+                                                    ),
+                                                    child: _GridCellBox(
+                                                      width: rowNumColWidth,
+                                                      height: rHeight,
+                                                      bg: (sel.fullSheet ||
+                                                              sel.fullRow == r ||
+                                                              sel.row == r)
+                                                          ? AppColors.primary
+                                                          : canvas,
+                                                      borderColor: headerGridBorder,
+                                                      child: Center(
+                                                        child: Text(
+                                                          '${r + 1}',
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                            fontWeight: FontWeight.w700,
+                                                            color: (sel.fullSheet ||
+                                                                    sel.fullRow == r ||
+                                                                    sel.row == r)
+                                                                ? Colors.white
+                                                                : AppColors.textSecondary,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
                                                   ),
-                                                ),
+                                                  Positioned(
+                                                    left: 0,
+                                                    right: 0,
+                                                    bottom: 0,
+                                                    height: 6,
+                                                    child: MouseRegion(
+                                                      cursor: SystemMouseCursors.resizeRow,
+                                                      child: GestureDetector(
+                                                        behavior: HitTestBehavior.translucent,
+                                                        onDoubleTap: () =>
+                                                            _clearCustomRowHeight(r),
+                                                        onVerticalDragUpdate: (d) =>
+                                                            _resizeRow(r, d.delta.dy),
+                                                        onVerticalDragEnd: (_) {
+                                                          if (canEdit) _scheduleSave();
+                                                        },
+                                                        child: const SizedBox.expand(),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                          ),
-                                        ),
+                                          );
+                                        },
                                       ),
                                     ),
                                     Expanded(
@@ -3271,17 +5267,14 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                                         child: SizedBox(
                                           width: cols.fold<double>(
                                             0,
-                                            (sum, c) =>
-                                                sum +
-                                                (((c['width'] as num?)?.toDouble() ?? 160)
-                                                        .clamp(100, 320)) *
-                                                    _zoom,
+                                            (sum, c) => sum + _colWidth(c),
                                           ),
                                           child: RepaintBoundary(
                                             child: ListView.builder(
                                               controller: _vBodyScroll,
                                               itemCount: rows.length,
-                                              itemExtent: rowHeight,
+                                              itemExtentBuilder: (index, _) =>
+                                                  _rowHeight(index, cols, rows),
                                               addAutomaticKeepAlives: false,
                                               itemBuilder: (_, r) => RepaintBoundary(
                                                 child: _RowSelectionBuilder(
@@ -3291,10 +5284,11 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                                                     r,
                                                     rows[r],
                                                     cols,
+                                                    _rowHeight(r, cols, rows),
                                                     statusColId,
                                                     canEdit,
                                                     surface,
-                                                    border,
+                                                    gridBorder,
                                                     primaryInk,
                                                     isDark,
                                                   ),
@@ -3322,12 +5316,35 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                 ),
                 child: Row(
                   children: [
-                    if (canEdit)
+                    if (canEdit) ...[
                       IconButton(
                         tooltip: 'Add Sheet Tab',
                         onPressed: _createSheetTabDialog,
                         icon: const Icon(Icons.add, size: 19),
                       ),
+                      TextButton.icon(
+                        onPressed: () => _splitSheetDialog(_activeSheetIdx),
+                        icon: const Icon(Icons.call_split, size: 15),
+                        label: const Text('Split'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          minimumSize: const Size(0, 30),
+                          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      if (_sheets.length >= 2)
+                        TextButton.icon(
+                          onPressed: () => _mergeSheetsDialog(initialTargetIdx: _activeSheetIdx),
+                          icon: const Icon(Icons.merge_type, size: 15),
+                          label: const Text('Merge'),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            minimumSize: const Size(0, 30),
+                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      const SizedBox(width: 6),
+                    ],
                     Expanded(
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
@@ -3336,42 +5353,82 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                         itemBuilder: (_, i) {
                           final active = i == _activeSheetIdx;
                           return Center(
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(8),
-                              onDoubleTap: canEdit ? () => _renameSheetTabDialog(i) : null,
-                              onLongPress: canEdit ? () => _renameSheetTabDialog(i) : null,
-                              onTap: () {
-                                setState(() {
-                                  _activeSheetIdx = i;
-                                  _selectedRow = 0;
-                                  _selectedCol = 0;
-                                  _editingRow = null;
-                                  _editingCol = null;
-                                  _syncFormulaBar();
-                                });
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 7,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: active
-                                      ? (isDark
-                                          ? AppColors.primary.withValues(alpha: 0.22)
-                                          : AppColors.primarySoft)
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: active
-                                      ? Border.all(color: AppColors.primary)
-                                      : Border.all(color: Colors.transparent),
-                                ),
-                                child: Text(
-                                  (_sheets[i]['sheet_name'] ?? 'Sheet ${i + 1}').toString(),
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                                    color: active ? AppColors.primary : AppColors.textSecondary,
+                            child: GestureDetector(
+                              onSecondaryTapDown: canEdit
+                                  ? (d) => _showSheetTabMenu(
+                                        i,
+                                        globalPos: d.globalPosition,
+                                      )
+                                  : null,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onDoubleTap: canEdit ? () => _renameSheetTabDialog(i) : null,
+                                onLongPress: canEdit ? () => _renameSheetTabDialog(i) : null,
+                                onTap: () {
+                                  _invalidateRowHeightCache();
+                                  setState(() {
+                                    _activeSheetIdx = i;
+                                    _selectedRow = 0;
+                                    _selectedCol = 0;
+                                    _editingRow = null;
+                                    _editingCol = null;
+                                    _syncFormulaBar();
+                                  });
+                                },
+                                child: Container(
+                                  padding: EdgeInsets.only(
+                                    left: 12,
+                                    right: canEdit ? 4 : 12,
+                                    top: 6,
+                                    bottom: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: active
+                                        ? (isDark
+                                            ? AppColors.primary.withValues(alpha: 0.22)
+                                            : AppColors.primarySoft)
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: active
+                                        ? Border.all(color: AppColors.primary)
+                                        : Border.all(color: Colors.transparent),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        (_sheets[i]['sheet_name'] ?? 'Sheet ${i + 1}').toString(),
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                                          color: active ? AppColors.primary : AppColors.textSecondary,
+                                        ),
+                                      ),
+                                      if (canEdit) ...[
+                                        const SizedBox(width: 2),
+                                        Builder(
+                                          builder: (tabCtx) => InkWell(
+                                            borderRadius: BorderRadius.circular(4),
+                                            onTap: () {
+                                              final box = tabCtx.findRenderObject() as RenderBox?;
+                                              final origin = box?.localToGlobal(Offset.zero) ?? Offset.zero;
+                                              _showSheetTabMenu(
+                                                i,
+                                                globalPos: Offset(origin.dx, origin.dy - 140),
+                                              );
+                                            },
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(2),
+                                              child: Icon(
+                                                Icons.arrow_drop_down,
+                                                size: 16,
+                                                color: active ? AppColors.primary : AppColors.textSecondary,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
                               ),
@@ -3390,10 +5447,315 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     );
   }
 
+  Widget _buildEvidenceImage(String value, {BoxFit fit = BoxFit.contain}) {
+    final trimmed = value.trim();
+    if (trimmed.toLowerCase().startsWith('data:image/')) {
+      final bytes = _decodeBase64DataUri(trimmed);
+      if (bytes != null) {
+        return Image.memory(
+          bytes,
+          fit: fit,
+          errorBuilder: (_, _, _) => const Icon(
+            Icons.broken_image_outlined,
+            size: 18,
+            color: AppColors.textMuted,
+          ),
+        );
+      }
+    }
+    return Image.network(
+      _resolveImageUrl(trimmed),
+      fit: fit,
+      errorBuilder: (_, _, _) => const Icon(
+        Icons.broken_image_outlined,
+        size: 18,
+        color: AppColors.textMuted,
+      ),
+    );
+  }
+
+  Future<void> _openEvidenceDialog(
+    int rowIdx,
+    int colIdx, {
+    required bool canEdit,
+  }) async {
+    final cols = _columns;
+    final rows = _rows;
+    if (rowIdx < 0 || rowIdx >= rows.length || colIdx < 0 || colIdx >= cols.length) {
+      return;
+    }
+    final col = cols[colIdx];
+    final colId = (col['id'] ?? '').toString();
+    final colLabel = (col['label'] ?? 'Test Evidence').toString();
+    final statusCol = cols.where((c) => c['type'] == 'status').firstOrNull;
+    final statusColId = (statusCol?['id'] ?? 'status').toString();
+    final rowStatus = (rows[rowIdx][statusColId] ?? '').toString().trim();
+
+    var currentValue = (rows[rowIdx][colId] ?? '').toString();
+    final noteCtrl = TextEditingController(
+      text: _isImageValue(currentValue) ? '' : currentValue,
+    );
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setLocal) {
+            _activeDialogImagePasteCallback = canEdit
+                ? (dataUrl) {
+                    setLocal(() {
+                      currentValue = dataUrl;
+                      noteCtrl.clear();
+                    });
+                    _updateCellValue(rowIdx, colId, dataUrl);
+                  }
+                : null;
+
+            final hasImg = _isImageValue(currentValue);
+            final refLabel = '${_colLetter(colIdx)}${rowIdx + 1}';
+
+            return Dialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680, maxHeight: 620),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySoft,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.add_photo_alternate_outlined,
+                              color: AppColors.primary,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '$colLabel — $refLabel (Row ${rowIdx + 1})',
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                const Text(
+                                  'Upload screenshot, press Ctrl+V to paste directly, or enter image URL / note.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (rowStatus.isNotEmpty && rowStatus != '—') ...[
+                            StatusBadge(
+                              label: rowStatus,
+                              tone: _isFailStatus(rowStatus)
+                                  ? BadgeTone.danger
+                                  : _isRecommendStatus(rowStatus)
+                                      ? BadgeTone.warning
+                                      : rowStatus.toLowerCase() == 'pass'
+                                          ? BadgeTone.success
+                                          : BadgeTone.primary,
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          IconButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            icon: const Icon(Icons.close, size: 20),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Flexible(
+                        child: Container(
+                          width: double.infinity,
+                          constraints: const BoxConstraints(minHeight: 240, maxHeight: 360),
+                          decoration: BoxDecoration(
+                            color: AppColors.canvas,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.border, width: 1.5),
+                          ),
+                          child: hasImg
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(11),
+                                  child: InteractiveViewer(
+                                    minScale: 0.5,
+                                    maxScale: 4,
+                                    child: Center(
+                                      child: _buildEvidenceImage(currentValue),
+                                    ),
+                                  ),
+                                )
+                              : Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(24),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.image_search_outlined,
+                                          size: 42,
+                                          color: AppColors.textMuted,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        const Text(
+                                          'No Evidence Screenshot Attached Yet',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        const Text(
+                                          'Take a screenshot (Win+Shift+S) and press Ctrl+V here, or click Upload / Paste.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ),
+                      if (canEdit) ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: noteCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Or paste Image URL / text note',
+                            hintText: 'https://... or text evidence note',
+                          ),
+                          onSubmitted: (val) {
+                            final trimmed = val.trim();
+                            setLocal(() => currentValue = trimmed);
+                            _updateCellValue(rowIdx, colId, trimmed);
+                          },
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.end,
+                        children: [
+                          if (canEdit) ...[
+                            OutlinedButton.icon(
+                              onPressed: () async {
+                                await _pickAndInsertImageForCell(rowIdx, colIdx);
+                                final updated =
+                                    (_rows[rowIdx][colId] ?? '').toString();
+                                setLocal(() {
+                                  currentValue = updated;
+                                  if (_isImageValue(updated)) noteCtrl.clear();
+                                });
+                              },
+                              icon: const Icon(Icons.upload_file_outlined, size: 17),
+                              label: Text(hasImg ? 'Replace Image' : 'Upload Image'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () async {
+                                final clipImg = await readClipboardImageDataUrl();
+                                if (clipImg != null && clipImg.isNotEmpty) {
+                                  _updateCellValue(rowIdx, colId, clipImg);
+                                  setLocal(() {
+                                    currentValue = clipImg;
+                                    noteCtrl.clear();
+                                  });
+                                  return;
+                                }
+                                final clipText =
+                                    (await Clipboard.getData('text/plain'))?.text ?? '';
+                                if (clipText.trim().isNotEmpty) {
+                                  final v = clipText.trim();
+                                  _updateCellValue(rowIdx, colId, v);
+                                  setLocal(() {
+                                    currentValue = v;
+                                    noteCtrl.text = _isImageValue(v) ? '' : v;
+                                  });
+                                } else if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'No screenshot or URL found on clipboard. Try pressing Ctrl+V directly.',
+                                      ),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                }
+                              },
+                              icon: const Icon(Icons.content_paste_go_outlined, size: 17),
+                              label: const Text('Paste Screenshot'),
+                            ),
+                            if (currentValue.trim().isNotEmpty)
+                              TextButton.icon(
+                                onPressed: () {
+                                  _updateCellValue(rowIdx, colId, '');
+                                  setLocal(() {
+                                    currentValue = '';
+                                    noteCtrl.clear();
+                                  });
+                                },
+                                icon: const Icon(Icons.delete_outline, size: 17, color: AppColors.danger),
+                                label: const Text(
+                                  'Remove',
+                                  style: TextStyle(color: AppColors.danger),
+                                ),
+                              ),
+                          ],
+                          ElevatedButton(
+                            onPressed: () {
+                              if (canEdit) {
+                                final typed = noteCtrl.text.trim();
+                                if (typed.isNotEmpty && typed != currentValue) {
+                                  _updateCellValue(rowIdx, colId, typed);
+                                }
+                              }
+                              Navigator.of(ctx).pop();
+                            },
+                            child: const Text('Done'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      _activeDialogImagePasteCallback = null;
+      noteCtrl.dispose();
+    }
+  }
+
   Widget _buildDataRowCells(
     int rowIdx,
     Map<String, dynamic> row,
     List<Map<String, dynamic>> cols,
+    double rowHeight,
     String statusColId,
     bool canEdit,
     Color surface,
@@ -3403,11 +5765,13 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
   ) {
     final rowStatus =
         statusColId.isNotEmpty ? (row[statusColId] ?? '').toString().toLowerCase() : '';
-    final rowBg = switch (rowStatus) {
-      'pass' => isDark ? const Color(0xFF052E16) : const Color(0xFFF0FDF4),
-      'fail' => isDark ? const Color(0xFF450A0A) : const Color(0xFFFEF2F2),
-      _ => surface,
-    };
+    final rowBg = rowStatus == 'pass'
+        ? (isDark ? const Color(0xFF052E16) : const Color(0xFFF0FDF4))
+        : _isFailStatus(rowStatus)
+            ? (isDark ? const Color(0xFF450A0A) : const Color(0xFFFEF2F2))
+            : _isRecommendStatus(rowStatus)
+                ? (isDark ? const Color(0xFF451A03) : const Color(0xFFFFFBEB))
+                : surface;
 
     return Row(
       children: [
@@ -3417,6 +5781,8 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
             colIdx: c,
             col: cols[c],
             value: (row[cols[c]['id']] ?? '').toString(),
+            rowHeight: rowHeight,
+            rowStatus: rowStatus,
             canEdit: canEdit,
             rowBg: rowBg,
             border: border,
@@ -3431,6 +5797,8 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     required int colIdx,
     required Map<String, dynamic> col,
     required String value,
+    required double rowHeight,
+    required String rowStatus,
     required bool canEdit,
     required Color rowBg,
     required Color border,
@@ -3438,9 +5806,9 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
   }) {
     final colId = (col['id'] ?? '').toString();
     final type = (col['type'] ?? 'text').toString();
-    final width =
-        (((col['width'] as num?)?.toDouble() ?? 160).clamp(100, 320)) * _zoom;
-    final height = 38 * _zoom;
+    final isImgCol = _isImageColumn(col);
+    final width = _colWidth(col);
+    final height = rowHeight;
     final isFullSelected = _fullSheetSelected ||
         _fullSelectedRow == rowIdx ||
         _fullSelectedCol == colIdx;
@@ -3451,6 +5819,8 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     final matchHighlight =
         _findQuery.isNotEmpty && value.toLowerCase().contains(_findQuery);
     final customBg = fmt['bgColor'] is int ? Color(fmt['bgColor'] as int) : null;
+    final cellBorderColor = isSelected ? AppColors.primary : border;
+    final cellBorderWidth = isSelected ? 1.8 : 1.0;
     final cellBg = matchHighlight
         ? const Color(0xFFFEF08A)
         : isFullSelected
@@ -3459,11 +5829,13 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
 
     final textColor = fmt['color'] is int
         ? Color(fmt['color'] as int)
-        : (value.toLowerCase() == 'fail'
+        : (_isFailStatus(value)
             ? AppColors.danger
-            : value.toLowerCase() == 'pass'
-                ? AppColors.success
-                : primaryInk);
+            : _isRecommendStatus(value)
+                ? AppColors.warning
+                : value.toLowerCase() == 'pass'
+                    ? AppColors.success
+                    : primaryInk);
 
     final decoration = TextDecoration.combine([
       if (fmt['underline'] == true) TextDecoration.underline,
@@ -3480,6 +5852,11 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       ('center', _) => Alignment.center,
       ('right', _) => Alignment.centerRight,
       _ => Alignment.centerLeft,
+    };
+    final textAlign = switch (fmt['align'] ?? 'left') {
+      'center' => TextAlign.center,
+      'right' => TextAlign.right,
+      _ => TextAlign.left,
     };
     final isWrap = fmt['wrap'] == true;
     final fontFamily = fmt['fontFamily']?.toString();
@@ -3534,8 +5911,8 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
           width: width,
           height: height,
           bg: cellBg,
-          borderColor: isSelected ? AppColors.primary : border,
-          borderWidth: isSelected ? 1.8 : 1,
+          borderColor: cellBorderColor,
+          borderWidth: cellBorderWidth,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Row(
             children: [
@@ -3583,19 +5960,26 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
           bg: cellBg,
           borderColor: AppColors.primary,
           borderWidth: 1.8,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Center(
-            child: TextField(
-              controller: _inlineCtrl,
-              autofocus: true,
-              style: TextStyle(
-                fontFamily: fontFamily,
-                fontSize: ((fmt['fontSize'] as num?)?.toDouble() ?? 12.5) * _zoom,
-                fontWeight: fmt['bold'] == true ? FontWeight.w700 : FontWeight.w400,
-                fontStyle: fmt['italic'] == true ? FontStyle.italic : FontStyle.normal,
-                decoration: decoration,
-                color: textColor,
-              ),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Align(
+            alignment: align,
+            child: SingleChildScrollView(
+              child: TextField(
+                controller: _inlineCtrl,
+                autofocus: true,
+                maxLines: null,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.done,
+                textAlign: textAlign,
+                style: TextStyle(
+                  fontFamily: fontFamily,
+                  fontSize: ((fmt['fontSize'] as num?)?.toDouble() ?? 12.5) * _zoom,
+                  fontWeight: fmt['bold'] == true ? FontWeight.w700 : FontWeight.w400,
+                  fontStyle: fmt['italic'] == true ? FontStyle.italic : FontStyle.normal,
+                  decoration: decoration,
+                  height: 1.35,
+                  color: textColor,
+                ),
               decoration: const InputDecoration(
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
@@ -3619,7 +6003,233 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                 _gridFocus.requestFocus();
               },
             ),
+            ),
           ),
+        ),
+      );
+    }
+
+    if (isImgCol && !isEditing) {
+      final hasImg = _isImageValue(value);
+      final hasText = value.trim().isNotEmpty && !hasImg;
+      final isIssueRow = _isIssueStatus(rowStatus);
+      final isRecRow = _isRecommendStatus(rowStatus);
+      final promptColor = isRecRow
+          ? AppColors.warning
+          : isIssueRow
+              ? AppColors.danger
+              : AppColors.textSecondary;
+
+      return GestureDetector(
+        onTap: () {
+          _gridFocus.requestFocus();
+          _selectCell(rowIdx, colIdx);
+        },
+        onDoubleTap: () => _openEvidenceDialog(rowIdx, colIdx, canEdit: canEdit),
+        onSecondaryTapDown: (d) => _showGridContextMenu(
+          d.globalPosition,
+          targetType: 'cell',
+          rowIdx: rowIdx,
+          colIdx: colIdx,
+          canEdit: canEdit,
+        ),
+        onLongPressStart: (d) => _showGridContextMenu(
+          d.globalPosition,
+          targetType: 'cell',
+          rowIdx: rowIdx,
+          colIdx: colIdx,
+          canEdit: canEdit,
+        ),
+        child: _GridCellBox(
+          width: width,
+          height: height,
+          bg: cellBg,
+          borderColor: cellBorderColor,
+          borderWidth: cellBorderWidth,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: hasImg
+              ? Row(
+                  children: [
+                    InkWell(
+                      borderRadius: BorderRadius.circular(5),
+                      onTap: () =>
+                          _openEvidenceDialog(rowIdx, colIdx, canEdit: canEdit),
+                      child: Container(
+                        width: 28 * _zoom,
+                        height: 26 * _zoom,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: border),
+                          color: Colors.white,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: _buildEvidenceImage(value, fit: BoxFit.cover),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () =>
+                            _openEvidenceDialog(rowIdx, colIdx, canEdit: canEdit),
+                        child: Text(
+                          'View Image',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5 * _zoom,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (canEdit) ...[
+                      Tooltip(
+                        message: 'Replace / Insert Image',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(5),
+                          onTap: () => _pickAndInsertImageForCell(rowIdx, colIdx),
+                          child: const Padding(
+                            padding: EdgeInsets.all(3),
+                            child: Icon(
+                              Icons.add_photo_alternate_outlined,
+                              size: 15,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message: 'Paste Screenshot',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(5),
+                          onTap: () {
+                            _selectCell(rowIdx, colIdx);
+                            _pasteToSelectedCell(tryImageFirst: true);
+                          },
+                          child: const Padding(
+                            padding: EdgeInsets.all(3),
+                            child: Icon(
+                              Icons.content_paste_go_outlined,
+                              size: 14,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message: 'Remove Evidence',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(5),
+                          onTap: () => _updateCellValue(rowIdx, colId, ''),
+                          child: const Padding(
+                            padding: EdgeInsets.all(3),
+                            child: Icon(
+                              Icons.close,
+                              size: 14,
+                              color: AppColors.danger,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      child: hasText
+                          ? Text(
+                              value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: fontFamily,
+                                fontSize:
+                                    ((fmt['fontSize'] as num?)?.toDouble() ?? 12.0) *
+                                        _zoom,
+                                fontWeight: fmt['bold'] == true
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: textColor,
+                              ),
+                            )
+                          : InkWell(
+                              borderRadius: BorderRadius.circular(5),
+                              onTap: canEdit
+                                  ? () => _openEvidenceDialog(
+                                        rowIdx,
+                                        colIdx,
+                                        canEdit: canEdit,
+                                      )
+                                  : null,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isIssueRow
+                                      ? promptColor.withValues(alpha: 0.1)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: isIssueRow
+                                        ? promptColor.withValues(alpha: 0.45)
+                                        : border,
+                                  ),
+                                ),
+                                child: Text(
+                                  isIssueRow ? 'Add Proof' : 'No Image',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11 * _zoom,
+                                    fontWeight: isIssueRow
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: promptColor,
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                    if (canEdit) ...[
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message: 'Insert / Upload Image',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(5),
+                          onTap: () => _pickAndInsertImageForCell(rowIdx, colIdx),
+                          child: Padding(
+                            padding: const EdgeInsets.all(3),
+                            child: Icon(
+                              Icons.add_photo_alternate_outlined,
+                              size: 15,
+                              color: isIssueRow ? promptColor : AppColors.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message: 'Paste Screenshot (Ctrl+V)',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(5),
+                          onTap: () {
+                            _selectCell(rowIdx, colIdx);
+                            _pasteToSelectedCell(tryImageFirst: true);
+                          },
+                          child: const Padding(
+                            padding: EdgeInsets.all(3),
+                            child: Icon(
+                              Icons.content_paste_go_outlined,
+                              size: 14,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
         ),
       );
     }
@@ -3648,21 +6258,30 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
         width: width,
         height: height,
         bg: cellBg,
-        borderColor: isSelected ? AppColors.primary : border,
-        borderWidth: isSelected ? 1.8 : 1,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        borderColor: cellBorderColor,
+        borderWidth: cellBorderWidth,
+        padding: EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: (isWrap || height > (_commonRowHeight + 6.0) * _zoom) ? 6 : 3,
+        ),
         child: Align(
           alignment: align,
           child: Text(
             value,
-            maxLines: isWrap ? 3 : 1,
-            overflow: isWrap ? TextOverflow.clip : TextOverflow.ellipsis,
+            softWrap: true,
+            textAlign: textAlign,
+            maxLines:
+                (isWrap || height > (_commonRowHeight + 6.0) * _zoom) ? null : 2,
+            overflow: (isWrap || height > (_commonRowHeight + 6.0) * _zoom)
+                ? TextOverflow.clip
+                : TextOverflow.ellipsis,
             style: TextStyle(
               fontFamily: fontFamily,
-              fontSize: ((fmt['fontSize'] as num?)?.toDouble() ?? 12.5) * _zoom,
+              fontSize: ((fmt['fontSize'] as num?)?.toDouble() ?? 12.0) * _zoom,
               fontWeight: fmt['bold'] == true ? FontWeight.w700 : FontWeight.w400,
               fontStyle: fmt['italic'] == true ? FontStyle.italic : FontStyle.normal,
               decoration: decoration,
+              height: 1.25,
               color: textColor,
             ),
           ),
