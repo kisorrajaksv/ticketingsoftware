@@ -2807,15 +2807,15 @@ app.put('/api/admin/projects/:id/locks', async (req, res) => {
   }
 });
 
-const generateNextApprovalReqCode = async () => {
+const generateNextApprovalReqCode = async (prefix = 'REQ-TST') => {
   const maxRes = await pool.query('SELECT COALESCE(MAX(id), 0) as max_id FROM approvals');
   let seq = parseInt(maxRes.rows[0].max_id, 10) + 1;
-  let reqCode = `REQ-TST-${String(seq).padStart(3, '0')}`;
+  let reqCode = `${prefix}-${String(seq).padStart(3, '0')}`;
   while (true) {
     const dup = await pool.query('SELECT id FROM approvals WHERE req_code = $1', [reqCode]);
     if (dup.rows.length === 0) break;
     seq += 1;
-    reqCode = `REQ-TST-${String(seq).padStart(3, '0')}`;
+    reqCode = `${prefix}-${String(seq).padStart(3, '0')}`;
   }
   return reqCode;
 };
@@ -2933,6 +2933,121 @@ app.post('/api/admin/projects/:id/testing-request', async (req, res) => {
   } catch (error) {
     console.error('Error creating project testing request:', error);
     res.status(500).json({ error: 'Failed to submit testing request.' });
+  }
+});
+
+// GET /api/admin/projects/:id/deployment-requests - List deployment requests for a project (Project Lead & Manager only)
+app.get('/api/admin/projects/:id/deployment-requests', async (req, res) => {
+  const user = await getUserFromReq(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required' });
+
+  try {
+    const ctx = await findProjectWithRoles(req.params.id, user);
+    if (!ctx) return res.status(404).json({ error: 'Project not found.' });
+
+    if (!ctx.canLockOrRequest) {
+      return res.status(403).json({ error: 'Access denied. Only Project Lead and Manager can view deployment requests here.' });
+    }
+
+    const result = await pool.query(
+      `SELECT id, req_code, title, category, requested_by, requested_by_role, priority, status, details,
+              project_id, project_code, project_name, application_url, application_github_link,
+              reviewed_by, reviewed_at, review_notes, created_at
+       FROM approvals
+       WHERE project_id = $1 AND category = 'Ready for Deployment'
+       ORDER BY id DESC`,
+      [ctx.proj.id]
+    );
+    res.json(result.rows);
+  } catch (error) {
+    console.error('Error fetching project deployment requests:', error);
+    res.status(500).json({ error: 'Failed to load deployment requests.' });
+  }
+});
+
+// POST /api/admin/projects/:id/deployment-request - Raise request that project is ready for deployment (Project Lead & Manager -> QA Lead Approvals & Requests)
+app.post('/api/admin/projects/:id/deployment-request', async (req, res) => {
+  const user = await getUserFromReq(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required' });
+
+  const { priority = 'High', details = '' } = req.body || {};
+
+  try {
+    const ctx = await findProjectWithRoles(req.params.id, user);
+    if (!ctx) return res.status(404).json({ error: 'Project not found.' });
+
+    if (!ctx.canLockOrRequest) {
+      return res.status(403).json({ error: 'Access denied. Only Project Lead and Manager can raise a deployment request.' });
+    }
+
+    const { proj } = ctx;
+
+    const pendingCheck = await pool.query(
+      `SELECT id, req_code FROM approvals WHERE project_id = $1 AND category = 'Ready for Deployment' AND status = 'Pending' LIMIT 1`,
+      [proj.id]
+    );
+    if (pendingCheck.rows.length > 0) {
+      return res.status(400).json({
+        error: `A deployment request (${pendingCheck.rows[0].req_code}) for this project is already pending QA Lead approval.`
+      });
+    }
+
+    const reqCode = await generateNextApprovalReqCode('REQ-DEP');
+
+    const requesterLabel = `${user.full_name || user.email} (${user.role})`;
+    const cleanDetails = (details || '').trim() || `The project is ready for Deployment. (${proj.name} - ${proj.project_code})`;
+
+    const inserted = await pool.query(
+      `INSERT INTO approvals (
+         req_code, title, category, requested_by, requested_by_id, requested_by_role,
+         priority, status, details, project_id, project_code, project_name,
+         application_url, application_github_link
+       )
+       VALUES ($1, $2, 'Ready for Deployment', $3, $4, $5, $6, 'Pending', $7, $8, $9, $10, $11, $12)
+       RETURNING *`,
+      [
+        reqCode,
+        `Ready for Deployment: ${proj.name} (${proj.project_code})`,
+        requesterLabel,
+        user.id,
+        user.role,
+        priority || 'High',
+        cleanDetails,
+        proj.id,
+        proj.project_code,
+        proj.name,
+        proj.application_url || '',
+        proj.application_github_link || ''
+      ]
+    );
+
+    // Notify all active QA Leads
+    const qaLeads = await pool.query(
+      `SELECT id FROM users WHERE role = 'QA Lead' AND status = 'Active'`
+    );
+    await Promise.all(
+      qaLeads.rows.map((lead) =>
+        sendInAppNotification(
+          lead.id,
+          'Deployment Ready Request',
+          `${requesterLabel} marked "${proj.name}" (${proj.project_code}) as ready for Deployment (${reqCode}).`,
+          'deployment_request',
+          '/admin/deployment-approval'
+        )
+      )
+    );
+
+    if (io) {
+      io.emit('approval_created', { approval: inserted.rows[0] });
+    }
+
+    res.status(201).json({
+      message: 'Deployment request sent to QA Lead Approvals & Requests module.',
+      approval: inserted.rows[0]
+    });
+  } catch (error) {
+    console.error('Error creating project deployment request:', error);
+    res.status(500).json({ error: 'Failed to submit deployment request.' });
   }
 });
 
@@ -3498,10 +3613,11 @@ app.put('/api/admin/approvals/:id/status', async (req, res) => {
 
     const row = updated.rows[0];
     if (row.requested_by_id) {
+      const notesSuffix = (review_notes || '').trim() ? ` Note: ${(review_notes || '').trim()}` : '';
       await sendInAppNotification(
         row.requested_by_id,
         `Request ${status}: ${row.req_code}`,
-        `${reviewerLabel} ${status.toLowerCase()} "${row.title}".`,
+        `${reviewerLabel} ${status.toLowerCase()} "${row.title}".${notesSuffix}`,
         status === 'Approved' ? 'approval_approved' : 'approval_rejected',
         row.project_id ? `/admin/projects/${row.project_id}` : '/admin/approvals'
       );

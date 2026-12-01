@@ -2014,7 +2014,9 @@ export function registerWorkflowRoutes(app, io) {
                 COALESCE((SELECT COUNT(*) FROM tickets WHERE project_id = p.id AND status = 'In Progress'), 0) as in_progress_tickets,
                 COALESCE((SELECT COUNT(*) FROM tickets WHERE project_id = p.id AND status = 'Resolved'), 0) as resolved_tickets,
                 COALESCE((SELECT COUNT(*) FROM tickets WHERE project_id = p.id AND status = 'Closed'), 0) as closed_tickets,
-                COALESCE((SELECT COUNT(*) FROM tickets WHERE project_id = p.id AND status = 'Reopened'), 0) as reopened_tickets
+                COALESCE((SELECT COUNT(*) FROM tickets WHERE project_id = p.id AND status = 'Reopened'), 0) as reopened_tickets,
+                (SELECT status FROM approvals WHERE project_id = p.id AND category = 'Ready for Deployment' ORDER BY id DESC LIMIT 1) as latest_deployment_request_status,
+                (SELECT req_code FROM approvals WHERE project_id = p.id AND category = 'Ready for Deployment' ORDER BY id DESC LIMIT 1) as latest_deployment_request_code
          FROM projects p
          WHERE ${leadFilter}
          ORDER BY p.id ASC`,

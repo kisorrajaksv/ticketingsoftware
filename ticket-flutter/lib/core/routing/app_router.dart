@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/admin/admin_settings_screen.dart';
 import '../../features/admin/admin_users_screen.dart';
 import '../../features/approvals/approvals_screen.dart';
+import '../../features/deployments/deployment_approval_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/dashboards/developer_dashboard_screen.dart';
 import '../../features/dashboards/manager_qa_dashboard_screen.dart';
@@ -157,11 +158,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
         GoRoute(
           path: '$prefix/deployment-approval',
-          builder: (context, state) => _ModulePlaceholderScreen(
-            title: 'Deployment Approval',
-            owner: 'Crew Member 2',
+          builder: (context, state) => DeploymentApprovalScreen(
             currentPath: state.matchedLocation,
-            moduleFolder: 'lib/features/deployments/',
           ),
         ),
         GoRoute(

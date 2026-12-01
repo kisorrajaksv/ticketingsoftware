@@ -23,7 +23,8 @@ import {
   History,
   ShieldCheck,
   Check,
-  LogOut
+  LogOut,
+  Rocket
 } from 'lucide-react';
 import RoleSidebar from '../../components/RoleSidebar/RoleSidebar';
 import TopNavbar from '../../components/TopNavbar/TopNavbar';
@@ -83,6 +84,14 @@ export default function ProjectLeadDashboard() {
   const [devHistory, setDevHistory] = useState([]);
   const [showDevHistory, setShowDevHistory] = useState(false);
 
+  // Ready for Deployment Request Modal
+  const [deployModalProject, setDeployModalProject] = useState(null);
+  const [deployPriority, setDeployPriority] = useState('High');
+  const [deployNotes, setDeployNotes] = useState('The project is ready for Deployment.');
+  const [deploySubmitting, setDeploySubmitting] = useState(false);
+  const [deployError, setDeployError] = useState('');
+  const [deploySuccess, setDeploySuccess] = useState('');
+
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token) {
@@ -94,7 +103,7 @@ export default function ProjectLeadDashboard() {
     fetchAvailableDevelopers();
   }, [navigate]);
 
-  useRealtimeSync(['tickets', 'projects', 'users', 'dashboard'], () => {
+  useRealtimeSync(['tickets', 'projects', 'users', 'dashboard', 'approvals'], () => {
     fetchDashboardStats();
     fetchTickets();
     fetchAvailableDevelopers();
@@ -260,6 +269,42 @@ export default function ProjectLeadDashboard() {
       return matchesSearch && matchesStatus && matchesSeverity && matchesProj;
     });
   }, [tickets, searchQuery, statusFilter, severityFilter, projectFilter]);
+
+  const openDeployModal = (proj) => {
+    setDeployModalProject(proj);
+    setDeployPriority('High');
+    setDeployNotes('The project is ready for Deployment.');
+    setDeployError('');
+    setDeploySuccess('');
+  };
+
+  const handleSubmitDeployRequest = async (e) => {
+    e.preventDefault();
+    if (!deployModalProject) return;
+    setDeploySubmitting(true);
+    setDeployError('');
+    setDeploySuccess('');
+    try {
+      const token = localStorage.getItem('token');
+      const { data } = await axios.post(
+        `http://localhost:5000/api/admin/projects/${deployModalProject.id}/deployment-request`,
+        {
+          priority: deployPriority,
+          details: deployNotes
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setDeploySuccess(
+        `Request ${data?.approval?.req_code || ''} sent to QA Lead! Waiting for QA Lead approval.`
+      );
+      window.dispatchEvent(new CustomEvent('workspace-approvals-updated'));
+      await fetchDashboardStats();
+    } catch (err) {
+      setDeployError(err.response?.data?.error || 'Failed to send deployment request.');
+    } finally {
+      setDeploySubmitting(false);
+    }
+  };
 
   const pldProjectOptions = useMemo(() => {
     return [
@@ -471,6 +516,27 @@ export default function ProjectLeadDashboard() {
                             >
                               <UserPlus size={13} />
                               <span>Developers</span>
+                            </button>
+                            <button
+                              id={`pld-proj-deploy-btn-${proj.id}`}
+                              type="button"
+                              className={`pld-btn-action deploy ${proj.latest_deployment_request_status === 'Pending'
+                                  ? 'pending'
+                                  : proj.latest_deployment_request_status === 'Approved'
+                                    ? 'approved'
+                                    : ''
+                                }`}
+                              onClick={() => openDeployModal(proj)}
+                              title="Notify QA Lead that this project is ready for Deployment"
+                            >
+                              <Rocket size={13} />
+                              <span>
+                                {proj.latest_deployment_request_status === 'Pending'
+                                  ? 'Deploy Pending'
+                                  : proj.latest_deployment_request_status === 'Approved'
+                                    ? 'Deploy Approved'
+                                    : 'Ready for Deploy'}
+                              </span>
                             </button>
                             <button
                               id={`pld-proj-details-btn-${proj.id}`}
@@ -774,6 +840,127 @@ export default function ProjectLeadDashboard() {
                   >
                     <UserPlus size={15} />
                     <span>{assigningDevsLoading ? 'Assigning...' : `Assign ${selectedDevIdsToAssign.length} Developer(s)`}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Ready for Deployment Request Modal */}
+      {deployModalProject && (
+        <div
+          id="pld-deploy-modal-overlay"
+          className="modal-overlay"
+          onMouseDown={(e) => e.target === e.currentTarget && setDeployModalProject(null)}
+        >
+          <div id="pld-deploy-modal" className="pld-modal-card" role="dialog" aria-modal="true" style={{ maxWidth: '540px' }}>
+            <div className="pld-modal-header">
+              <div>
+                <h2 id="pld-deploy-modal-title">Request Deployment Approval</h2>
+                <p>
+                  {deployModalProject.name} ({deployModalProject.project_code})
+                </p>
+              </div>
+              <button
+                id="pld-deploy-modal-close-btn"
+                type="button"
+                className="pld-modal-close"
+                onClick={() => setDeployModalProject(null)}
+                aria-label="Close modal"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="pld-modal-body">
+              {deployError && (
+                <div className="pld-alert error">
+                  <AlertCircle size={15} /> {deployError}
+                </div>
+              )}
+              {deploySuccess && (
+                <div className="pld-alert success">
+                  <CheckCircle2 size={15} /> {deploySuccess}
+                </div>
+              )}
+
+              {deployModalProject.latest_deployment_request_status && (
+                <div
+                  style={{
+                    marginBottom: '14px',
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    background: '#EFF6FF',
+                    border: '1px solid #DBEAFE',
+                    fontSize: '0.84rem',
+                    color: '#1E3A8A'
+                  }}
+                >
+                  Latest request ({deployModalProject.latest_deployment_request_code}):{' '}
+                  <strong>{deployModalProject.latest_deployment_request_status}</strong>
+                </div>
+              )}
+
+              <form id="pld-deploy-form" onSubmit={handleSubmitDeployRequest} className="pld-assign-form">
+                <div className="pld-notes-input-wrap" style={{ marginBottom: '12px' }}>
+                  <label htmlFor="pld-deploy-priority">Priority</label>
+                  <CustomSelect
+                    id="pld-deploy-priority"
+                    value={deployPriority}
+                    onChange={setDeployPriority}
+                    options={[
+                      { value: 'Critical', label: 'Critical' },
+                      { value: 'High', label: 'High' },
+                      { value: 'Medium', label: 'Medium' },
+                      { value: 'Low', label: 'Low' }
+                    ]}
+                    variant="form"
+                  />
+                </div>
+
+                <div className="pld-notes-input-wrap">
+                  <label htmlFor="pld-deploy-notes">Message for QA Lead</label>
+                  <input
+                    id="pld-deploy-notes"
+                    type="text"
+                    className="rbt-input"
+                    placeholder="The project is ready for Deployment."
+                    autoComplete="off"
+                    maxLength={250}
+                    value={deployNotes}
+                    onChange={(e) => setDeployNotes(e.target.value)}
+                  />
+                </div>
+
+                <div className="pld-modal-actions">
+                  <button
+                    id="pld-deploy-cancel-btn"
+                    type="button"
+                    className="rbt-btn-cancel"
+                    onClick={() => setDeployModalProject(null)}
+                  >
+                    Close
+                  </button>
+                  <button
+                    id="pld-deploy-submit-btn"
+                    type="submit"
+                    className="rbt-btn-submit"
+                    disabled={
+                      deploySubmitting ||
+                      deployModalProject.latest_deployment_request_status === 'Pending' ||
+                      Boolean(deploySuccess)
+                    }
+                  >
+                    <Rocket size={15} />
+                    <span>
+                      {deploySubmitting
+                        ? 'Sending...'
+                        : deployModalProject.latest_deployment_request_status === 'Pending'
+                          ? 'Pending QA Lead Approval'
+                          : 'Send to QA Lead'}
+                    </span>
                   </button>
                 </div>
               </form>

@@ -42,6 +42,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
     'members',
     'documents',
     'testing-request',
+    'deployment-request',
     'details',
   ];
 
@@ -54,6 +55,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
   List<Map<String, dynamic>> _documents = [];
   List<Map<String, dynamic>> _developers = [];
   List<Map<String, dynamic>> _testingRequests = [];
+  List<Map<String, dynamic>> _deploymentRequests = [];
   String _appUrl = '';
   String _githubUrl = '';
   bool _linksLocked = false;
@@ -68,6 +70,12 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
   final _testingNotesCtrl = TextEditingController();
   bool _testingSubmitting = false;
 
+  String _deploymentPriority = 'High';
+  final _deploymentNotesCtrl = TextEditingController(
+    text: 'The project is ready for Deployment.',
+  );
+  bool _deploymentSubmitting = false;
+
   bool get _canManageTestingRequest {
     final roleLower = (ref.read(authProvider).role ?? '').trim().toLowerCase();
     return const {'manager', 'project lead', 'admin', 'super admin'}
@@ -76,8 +84,8 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
 
   int get _selectedTab {
     final idx = _sections.indexOf(widget.section.toLowerCase());
-    if (idx == 4 && !_canManageTestingRequest) return 5;
-    return idx >= 0 ? idx : 5;
+    if ((idx == 4 || idx == 5) && !_canManageTestingRequest) return 6;
+    return idx >= 0 ? idx : 6;
   }
 
   @override
@@ -87,8 +95,13 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
     final socket = ref.read(socketServiceProvider);
     socket.connect(userId: ref.read(authProvider).userId);
     _socketSub = socket.events.listen((event) {
-      if (const {'data_synced', 'ticket_updated', 'sheet_cell_updated'}
-          .contains(event.name)) {
+      if (const {
+        'data_synced',
+        'ticket_updated',
+        'sheet_cell_updated',
+        'approval_created',
+        'approval_updated',
+      }.contains(event.name)) {
         _fetchWorkspace(silent: true);
       }
     });
@@ -100,6 +113,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
     _appUrlCtrl.dispose();
     _githubUrlCtrl.dispose();
     _testingNotesCtrl.dispose();
+    _deploymentNotesCtrl.dispose();
     super.dispose();
   }
 
@@ -187,6 +201,23 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
               data: const <dynamic>[],
             ),
           ),
+        if (_canManageTestingRequest)
+          dio
+              .get<List<dynamic>>(
+                  '/admin/projects/$actualId/deployment-requests')
+              .catchError(
+                (_) => Response(
+                  requestOptions: RequestOptions(path: ''),
+                  data: const <dynamic>[],
+                ),
+              )
+        else
+          Future.value(
+            Response<dynamic>(
+              requestOptions: RequestOptions(path: ''),
+              data: const <dynamic>[],
+            ),
+          ),
       ]);
 
       final sheetsPayload =
@@ -213,6 +244,10 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
           .whereType<Map>()
           .map((e) => e.cast<String, dynamic>())
           .toList();
+      final deploymentReqs = ((results[6].data as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => e.cast<String, dynamic>())
+          .toList();
 
       if (!mounted) return;
       setState(() {
@@ -222,6 +257,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
         _documents = docs;
         _developers = devs;
         _testingRequests = testingReqs;
+        _deploymentRequests = deploymentReqs;
         _appUrl = (linksData['application_url'] ?? matched?['application_url'] ?? '')
             .toString();
         _githubUrl = (linksData['application_github_link'] ??
@@ -502,9 +538,11 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
       (1, 'tickets', 'Tickets', 'Issues for this project', Icons.confirmation_number_outlined),
       (2, 'members', 'Project Members', 'Lead, Developers & QA', Icons.people_outline),
       (3, 'documents', 'Documents', 'Project document record', Icons.article_outlined),
-      if (_canManageTestingRequest)
+      if (_canManageTestingRequest) ...[
         (4, 'testing-request', 'Testing Request', 'Start testing approval', Icons.send_outlined),
-      (5, 'details', 'Details', 'Project information', Icons.folder_outlined),
+        (5, 'deployment-request', 'Deployment Request', 'Ready for deployment', Icons.rocket_launch_outlined),
+      ],
+      (6, 'details', 'Details', 'Project information', Icons.folder_outlined),
     ];
 
     final activeIdx = _selectedTab;
@@ -760,7 +798,11 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              activeIdx == 4 ? 'QA TESTING WORKFLOW' : 'PROJECT CONTENTS',
+                              activeIdx == 4
+                                  ? 'QA TESTING WORKFLOW'
+                                  : activeIdx == 5
+                                      ? 'DEPLOYMENT WORKFLOW'
+                                      : 'PROJECT CONTENTS',
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -770,7 +812,11 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              activeIdx == 4 ? 'Request to Start Testing' : sectionTitle,
+                              activeIdx == 4
+                                  ? 'Request to Start Testing'
+                                  : activeIdx == 5
+                                      ? 'Request Ready for Deployment'
+                                      : sectionTitle,
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w800,
@@ -786,6 +832,14 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                                 'Latest: ${_testingRequests.first['status'] ?? 'Pending'} (${_testingRequests.first['req_code'] ?? ''})',
                             tone: _testingStatusTone(
                               (_testingRequests.first['status'] ?? 'Pending').toString(),
+                            ),
+                          ),
+                        if (activeIdx == 5 && _deploymentRequests.isNotEmpty)
+                          StatusBadge(
+                            label:
+                                'Latest: ${_deploymentRequests.first['status'] ?? 'Pending'} (${_deploymentRequests.first['req_code'] ?? ''})',
+                            tone: _testingStatusTone(
+                              (_deploymentRequests.first['status'] ?? 'Pending').toString(),
                             ),
                           ),
                         if (activeIdx == 0)
@@ -812,6 +866,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                       2 => _buildMembersTab(primaryInk, softBlue, border),
                       3 => _buildDocumentsTab(primaryInk),
                       4 => _buildTestingRequestTab(p, primaryInk, softBlue, border, isDark),
+                      5 => _buildDeploymentRequestTab(p, primaryInk, softBlue, border, isDark),
                       _ => _buildDetailsTab(p, primaryInk, border, isDark),
                     },
                   ],
@@ -2455,6 +2510,57 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
     }
   }
 
+  Future<void> _submitDeploymentRequest() async {
+    if (!_canManageTestingRequest) {
+      _showSnack(
+        'Access Denied: Only Project Lead and Manager can raise a deployment request.',
+        isError: true,
+      );
+      return;
+    }
+    final notes = _deploymentNotesCtrl.text.trim();
+    if (notes.length > 1000) {
+      _showSnack('Deployment Notes must be 1000 characters or fewer.', isError: true);
+      return;
+    }
+    if (notes.isNotEmpty && !RegExp(r'[a-zA-Z]').hasMatch(notes)) {
+      _showSnack('Deployment Notes must include meaningful text (letters).', isError: true);
+      return;
+    }
+
+    final actualId = '${_project?['id'] ?? widget.projectId}';
+    setState(() => _deploymentSubmitting = true);
+    try {
+      final dio = ref.read(dioClientProvider).dio;
+      final res = await dio.post<Map<String, dynamic>>(
+        '/admin/projects/$actualId/deployment-request',
+        data: {
+          'priority': _deploymentPriority,
+          'details': notes.isNotEmpty ? notes : 'The project is ready for Deployment.',
+        },
+      );
+      final approval = res.data?['approval'];
+      if (!mounted) return;
+      setState(() {
+        if (approval is Map) {
+          _deploymentRequests = [
+            approval.cast<String, dynamic>(),
+            ..._deploymentRequests,
+          ];
+        }
+        _deploymentNotesCtrl.text = 'The project is ready for Deployment.';
+      });
+      final reqCode = approval is Map ? (approval['req_code'] ?? 'Submitted') : 'Submitted';
+      _showSnack(
+        'Deployment request ($reqCode) sent to QA Lead\'s Approvals & Requests module.',
+      );
+    } catch (err) {
+      _showSnack(DioClient.parseError(err).message, isError: true);
+    } finally {
+      if (mounted) setState(() => _deploymentSubmitting = false);
+    }
+  }
+
   Widget _buildTestingRequestTab(
     Map<String, dynamic>? project,
     Color primaryInk,
@@ -2462,10 +2568,83 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
     Color border,
     bool isDark,
   ) {
+    return _buildWorkflowRequestTab(
+      project: project,
+      primaryInk: primaryInk,
+      softBlue: softBlue,
+      border: border,
+      isDark: isDark,
+      requests: _testingRequests,
+      selectedPriority: _testingPriority,
+      onPriorityChanged: (val) => setState(() => _testingPriority = val),
+      notesController: _testingNotesCtrl,
+      notesLabel: 'Testing Notes / Build Details for QA Lead',
+      notesHint: 'e.g. Build v1.0 deployed on staging, credentials & test scope in Documents...',
+      helperHint:
+          'Submitting sends this project testing request directly to the QA Lead\'s Approvals & Requests module.',
+      submitLabel: 'Raise Request for Testing',
+      submitting: _testingSubmitting,
+      onSubmit: _submitTestingRequest,
+      historyTitle: 'Testing Request History',
+      emptyMessage: 'No request to start testing has been raised for this project yet.',
+      actionIcon: Icons.send_outlined,
+    );
+  }
+
+  Widget _buildDeploymentRequestTab(
+    Map<String, dynamic>? project,
+    Color primaryInk,
+    Color softBlue,
+    Color border,
+    bool isDark,
+  ) {
+    return _buildWorkflowRequestTab(
+      project: project,
+      primaryInk: primaryInk,
+      softBlue: softBlue,
+      border: border,
+      isDark: isDark,
+      requests: _deploymentRequests,
+      selectedPriority: _deploymentPriority,
+      onPriorityChanged: (val) => setState(() => _deploymentPriority = val),
+      notesController: _deploymentNotesCtrl,
+      notesLabel: 'Deployment Message for QA Lead',
+      notesHint: 'The project is ready for Deployment.',
+      helperHint:
+          'Submitting notifies the QA Lead in Approvals & Requests so they can Approve or Reject deployment readiness.',
+      submitLabel: 'Send Ready for Deployment Request',
+      submitting: _deploymentSubmitting,
+      onSubmit: _submitDeploymentRequest,
+      historyTitle: 'Deployment Request History',
+      emptyMessage: 'No deployment readiness request has been raised for this project yet.',
+      actionIcon: Icons.rocket_launch_outlined,
+    );
+  }
+
+  Widget _buildWorkflowRequestTab({
+    required Map<String, dynamic>? project,
+    required Color primaryInk,
+    required Color softBlue,
+    required Color border,
+    required bool isDark,
+    required List<Map<String, dynamic>> requests,
+    required String selectedPriority,
+    required ValueChanged<String> onPriorityChanged,
+    required TextEditingController notesController,
+    required String notesLabel,
+    required String notesHint,
+    required String helperHint,
+    required String submitLabel,
+    required bool submitting,
+    required VoidCallback onSubmit,
+    required String historyTitle,
+    required String emptyMessage,
+    required IconData actionIcon,
+  }) {
     final projName = (project?['name'] ?? 'Project').toString();
     final projCode = (project?['project_code'] ?? 'PRJ').toString();
-    final latestPending = _testingRequests.isNotEmpty &&
-        (_testingRequests.first['status'] ?? '').toString().trim().toLowerCase() ==
+    final latestPending = requests.isNotEmpty &&
+        (requests.first['status'] ?? '').toString().trim().toLowerCase() ==
             'pending';
     final subSurface =
         isDark ? AppColors.darkSurface : const Color(0xFFF8FAFC);
@@ -2579,7 +2758,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                       ),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
-                        initialValue: _testingPriority,
+                        initialValue: selectedPriority,
                         decoration: InputDecoration(
                           filled: true,
                           fillColor: isDark ? AppColors.darkSurface : Colors.white,
@@ -2604,11 +2783,11 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                               ),
                             )
                             .toList(),
-                        onChanged: _testingSubmitting
+                        onChanged: submitting
                             ? null
                             : (val) {
                                 if (val != null) {
-                                  setState(() => _testingPriority = val);
+                                  onPriorityChanged(val);
                                 }
                               },
                       ),
@@ -2619,7 +2798,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Testing Notes / Build Details for QA Lead',
+                        notesLabel,
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
@@ -2628,13 +2807,12 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                       ),
                       const SizedBox(height: 6),
                       TextField(
-                        controller: _testingNotesCtrl,
-                        enabled: !_testingSubmitting,
+                        controller: notesController,
+                        enabled: !submitting,
                         maxLength: 1000,
                         decoration: InputDecoration(
                           counterText: '',
-                          hintText:
-                              'e.g. Build v1.0 deployed on staging, credentials & test scope in Documents...',
+                          hintText: notesHint,
                           filled: true,
                           fillColor: isDark ? AppColors.darkSurface : Colors.white,
                           contentPadding: const EdgeInsets.symmetric(
@@ -2681,13 +2859,12 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Text(
-                    'Submitting sends this project testing request directly to the QA Lead\'s Approvals & Requests module.',
-                    style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                  Text(
+                    helperHint,
+                    style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                   ),
                   ElevatedButton.icon(
-                    onPressed:
-                        (_testingSubmitting || latestPending) ? null : _submitTestingRequest,
+                    onPressed: (submitting || latestPending) ? null : onSubmit,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primary,
                       foregroundColor: Colors.white,
@@ -2699,7 +2876,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
-                    icon: _testingSubmitting
+                    icon: submitting
                         ? const SizedBox(
                             width: 15,
                             height: 15,
@@ -2708,13 +2885,13 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                               color: Colors.white,
                             ),
                           )
-                        : const Icon(Icons.send_outlined, size: 16),
+                        : Icon(actionIcon, size: 16),
                     label: Text(
-                      _testingSubmitting
+                      submitting
                           ? 'Sending Request...'
                           : latestPending
                               ? 'Request Pending QA Lead Approval'
-                              : 'Raise Request for Testing',
+                              : submitLabel,
                     ),
                   ),
                 ],
@@ -2724,9 +2901,9 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
         ),
         const SizedBox(height: 22),
 
-        // Testing Request History
+        // Request History
         Text(
-          'Testing Request History (${_testingRequests.length})',
+          '$historyTitle (${requests.length})',
           style: TextStyle(
             fontSize: 15.5,
             fontWeight: FontWeight.w800,
@@ -2734,7 +2911,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
           ),
         ),
         const SizedBox(height: 12),
-        if (_testingRequests.isEmpty)
+        if (requests.isEmpty)
           Container(
             padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
             decoration: BoxDecoration(
@@ -2743,10 +2920,10 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
             ),
             child: Column(
               children: [
-                const Icon(Icons.send_outlined, size: 32, color: AppColors.textMuted),
+                Icon(actionIcon, size: 32, color: AppColors.textMuted),
                 const SizedBox(height: 8),
                 Text(
-                  'No request to start testing has been raised for this project yet.',
+                  emptyMessage,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13.5,
@@ -2758,11 +2935,11 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
             ),
           )
         else
-          for (var i = 0; i < _testingRequests.length; i++) ...[
+          for (var i = 0; i < requests.length; i++) ...[
             if (i > 0) const SizedBox(height: 10),
             Builder(
               builder: (_) {
-                final req = _testingRequests[i];
+                final req = requests[i];
                 final status = (req['status'] ?? 'Pending').toString();
                 final priority = (req['priority'] ?? 'Medium').toString();
                 final reqCode = (req['req_code'] ?? 'REQ').toString();

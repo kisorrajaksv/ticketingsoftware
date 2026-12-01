@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Calendar,
+  Calendar, 
   Clock,
   Sun,
   Moon,
@@ -13,11 +13,11 @@ import {
 } from 'lucide-react';
 import { getSavedTheme, applyTheme } from '../../utils/theme';
 import NotificationCenter from '../NotificationCenter/NotificationCenter';
-import './TopNavbar.css';
-
-export default function TopNavbar({
-  pageTitle = 'Dashboard',
-  breadcrumbs = [],
+import './TopNavbar.css'; 
+ 
+export default function TopNavbar({ 
+  pageTitle = 'Dashboard', 
+  breadcrumbs = [], 
   actions = null
 }) {
   const [profile, setProfile] = useState(() => ({
@@ -146,7 +146,7 @@ export default function TopNavbar({
           avatar: u.avatar || ''
         });
       } else {
-        syncProfile();
+        syncProfile(); 
       }
     };
 

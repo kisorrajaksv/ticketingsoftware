@@ -41,7 +41,8 @@ import {
   Music,
   Presentation,
   Code2,
-  Package
+  Package,
+  Rocket
 } from 'lucide-react';
 import AdminSidebar from '../../components/AdminSidebar/AdminSidebar';
 import CustomSelect from '../../components/CustomSelect/CustomSelect';
@@ -73,6 +74,7 @@ const WORKSPACE_FOLDERS = [
   { id: 'members', label: 'Project Members', detail: 'Lead, Developers & QA', icon: Users },
   { id: 'documents', label: 'Documents', detail: 'Project document record', icon: FileText },
   { id: 'testing-request', label: 'Testing Request', detail: 'Start testing approval', icon: Send, restrictedToLeadAndManager: true },
+  { id: 'deployment-request', label: 'Deployment Request', detail: 'Ready for deployment approval', icon: Rocket, restrictedToLeadAndManager: true },
   { id: 'details', label: 'Details', detail: 'Project information', icon: Folder }
 ];
 
@@ -195,6 +197,14 @@ export default function AdminProjectWorkspace() {
   const [testingNotes, setTestingNotes] = useState('');
   const [testingSubmitting, setTestingSubmitting] = useState(false);
   const [testingMsg, setTestingMsg] = useState({ text: '', type: '' });
+
+  // Deployment Request State (Project Lead & Manager only)
+  const [deploymentRequests, setDeploymentRequests] = useState([]);
+  const [deploymentRequestsLoading, setDeploymentRequestsLoading] = useState(false);
+  const [deploymentPriority, setDeploymentPriority] = useState('High');
+  const [deploymentNotes, setDeploymentNotes] = useState('The project is ready for Deployment.');
+  const [deploymentSubmitting, setDeploymentSubmitting] = useState(false);
+  const [deploymentMsg, setDeploymentMsg] = useState({ text: '', type: '' });
 
   const [docDownloadingId, setDocDownloadingId] = useState(null);
   const [previewDocIndex, setPreviewDocIndex] = useState(-1);
@@ -485,6 +495,22 @@ export default function AdminProjectWorkspace() {
     }
   };
 
+  const fetchDeploymentRequests = async () => {
+    const token = localStorage.getItem('token');
+    if (!token || !projectId || !canManageTestingRequest) return;
+    setDeploymentRequestsLoading(true);
+    try {
+      const { data } = await axios.get(`http://localhost:5000/api/admin/projects/${projectId}/deployment-requests`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setDeploymentRequests(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.warn('Could not load deployment requests:', err.message);
+    } finally {
+      setDeploymentRequestsLoading(false);
+    }
+  };
+
   const handleSaveLinks = async (e) => {
     if (e) e.preventDefault();
     if (!canEditDocsAndLinks) {
@@ -698,6 +724,52 @@ export default function AdminProjectWorkspace() {
     }
   };
 
+  const handleRaiseDeploymentRequest = async (e) => {
+    if (e) e.preventDefault();
+    if (!canManageTestingRequest) {
+      setDeploymentMsg({ text: 'Access Denied: Only Project Lead and Manager can raise a deployment request.', type: 'error' });
+      return;
+    }
+    const notesErr = validateMeaningfulText(deploymentNotes, {
+      label: 'Deployment Notes',
+      required: false,
+      maxLength: INPUT_LIMITS.DESCRIPTION
+    });
+    if (notesErr) {
+      setDeploymentMsg({ text: notesErr, type: 'error' });
+      return;
+    }
+    const token = localStorage.getItem('token');
+    setDeploymentSubmitting(true);
+    setDeploymentMsg({ text: '', type: '' });
+    try {
+      const { data } = await axios.post(
+        `http://localhost:5000/api/admin/projects/${projectId}/deployment-request`,
+        {
+          priority: deploymentPriority,
+          details: deploymentNotes
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (data?.approval) {
+        setDeploymentRequests((prev) => [data.approval, ...prev]);
+        window.dispatchEvent(new CustomEvent('workspace-approvals-updated'));
+      }
+      setDeploymentNotes('The project is ready for Deployment.');
+      setDeploymentMsg({
+        text: `Deployment request (${data?.approval?.req_code || 'Submitted'}) sent to QA Lead's Approvals & Requests module.`,
+        type: 'success'
+      });
+    } catch (err) {
+      setDeploymentMsg({
+        text: err.response?.data?.error || 'Failed to send deployment request.',
+        type: 'error'
+      });
+    } finally {
+      setDeploymentSubmitting(false);
+    }
+  };
+
   const openUploadDocModal = () => {
     if (!canEditDocsAndLinks) {
       setDocError('Access Denied: QA Members are not permitted to upload project documents.');
@@ -861,7 +933,10 @@ export default function AdminProjectWorkspace() {
     fetchTickets();
     fetchDocuments();
     fetchProjectLinks();
-    if (canManageTestingRequest) fetchTestingRequests();
+    if (canManageTestingRequest) {
+      fetchTestingRequests();
+      fetchDeploymentRequests();
+    }
   });
 
   const openFolder = (folderId) => {
@@ -881,6 +956,11 @@ export default function AdminProjectWorkspace() {
       if (!canManageTestingRequest) return;
       fetchProjectLinks();
       fetchTestingRequests();
+    }
+    if (folderId === 'deployment-request') {
+      if (!canManageTestingRequest) return;
+      fetchProjectLinks();
+      fetchDeploymentRequests();
     }
     setActiveFolder(folderId);
   };
@@ -2015,6 +2095,145 @@ export default function AdminProjectWorkspace() {
                       </thead>
                       <tbody>
                         {testingRequests.map((reqItem) => (
+                          <tr key={reqItem.id}>
+                            <td><strong>{reqItem.req_code}</strong></td>
+                            <td>{reqItem.priority}</td>
+                            <td>{reqItem.requested_by}</td>
+                            <td>{reqItem.details || '—'}</td>
+                            <td>
+                              <span className={`pw-req-status-badge ${String(reqItem.status || 'Pending').toLowerCase()}`}>
+                                {reqItem.status}
+                              </span>
+                            </td>
+                            <td>{reqItem.reviewed_by || 'Awaiting QA Lead'}</td>
+                            <td>{formatDate(reqItem.created_at)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Tab 6B: Deployment Request (Project Lead & Manager Only) */}
+          {activeFolder === 'deployment-request' && canManageTestingRequest && (
+            <section id="pw-deployment-request-section" className="project-workspace-content">
+              <div className="project-content-heading">
+                <div>
+                  <span>DEPLOYMENT WORKFLOW</span>
+                  <h2 id="pw-deployment-request-heading">Request Ready for Deployment</h2>
+                </div>
+                {deploymentRequests.length > 0 && (
+                  <span className={`pw-req-status-badge ${String(deploymentRequests[0].status || 'Pending').toLowerCase()}`}>
+                    Latest: {deploymentRequests[0].status} ({deploymentRequests[0].req_code})
+                  </span>
+                )}
+              </div>
+
+              {deploymentMsg.text && (
+                <div className={`pw-alert ${deploymentMsg.type}`} style={{ marginBottom: '16px' }}>
+                  {deploymentMsg.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+                  <span>{deploymentMsg.text}</span>
+                </div>
+              )}
+
+              <div className="pw-test-req-card">
+                <div className="pw-test-req-summary">
+                  <div>
+                    <small>Project</small>
+                    <strong>{activeProject.name} ({activeProject.project_code})</strong>
+                  </div>
+                  <div>
+                    <small>Application URL</small>
+                    <strong>{applicationUrl.trim() || 'Not set yet'}</strong>
+                  </div>
+                  <div>
+                    <small>GitHub Repository</small>
+                    <strong>{applicationGithubLink.trim() || 'Not set yet'}</strong>
+                  </div>
+                  <div>
+                    <small>Uploaded Documents</small>
+                    <strong>{documents.length} file{documents.length === 1 ? '' : 's'}</strong>
+                  </div>
+                </div>
+
+                <form id="pw-deployment-request-form" onSubmit={handleRaiseDeploymentRequest} className="pw-test-req-form">
+                  <div className="pw-test-req-row">
+                    <div className="pw-form-group" style={{ minWidth: '180px' }}>
+                      <label htmlFor="pw-deployment-priority">Request Priority</label>
+                      <CustomSelect
+                        id="pw-deployment-priority"
+                        value={deploymentPriority}
+                        onChange={setDeploymentPriority}
+                        options={TESTING_PRIORITY_OPTIONS}
+                        variant="form"
+                      />
+                    </div>
+
+                    <div className="pw-form-group" style={{ flex: 1 }}>
+                      <label htmlFor="pw-deployment-notes">Deployment Message for QA Lead</label>
+                      <input
+                        id="pw-deployment-notes"
+                        type="text"
+                        className="pw-input"
+                        placeholder="The project is ready for Deployment."
+                        autoComplete="off"
+                        maxLength={INPUT_LIMITS.DESCRIPTION}
+                        value={deploymentNotes}
+                        onChange={(e) => setDeploymentNotes(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pw-test-req-actions">
+                    <p className="pw-test-req-hint">
+                      Submitting notifies the QA Lead in Approvals &amp; Requests so they can Approve or Reject deployment readiness.
+                    </p>
+                    <button
+                      id="pw-raise-deployment-btn"
+                      type="submit"
+                      className="pw-btn-raise-testing"
+                      disabled={deploymentSubmitting || deploymentRequests[0]?.status === 'Pending'}
+                    >
+                      <Rocket size={15} />
+                      <span>
+                        {deploymentSubmitting
+                          ? 'Sending Request...'
+                          : deploymentRequests[0]?.status === 'Pending'
+                          ? 'Request Pending QA Lead Approval'
+                          : 'Send Ready for Deployment Request'}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <div className="pw-section-sub" style={{ marginTop: 24 }}>
+                <h3 id="pw-deployment-history-heading">Deployment Request History ({deploymentRequests.length})</h3>
+                {deploymentRequestsLoading ? (
+                  <SkeletonLoader variant="table" rows={3} />
+                ) : deploymentRequests.length === 0 ? (
+                  <p className="project-workspace-empty">
+                    No deployment readiness request has been raised for this project yet.
+                  </p>
+                ) : (
+                  <div className="pw-table-wrap">
+                    <table id="pw-deployment-history-table" className="pw-table">
+                      <thead>
+                        <tr>
+                          <th>Request Code</th>
+                          <th>Priority</th>
+                          <th>Requested By</th>
+                          <th>Message / Notes</th>
+                          <th>Status</th>
+                          <th>Reviewed By</th>
+                          <th>Submitted On</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {deploymentRequests.map((reqItem) => (
                           <tr key={reqItem.id}>
                             <td><strong>{reqItem.req_code}</strong></td>
                             <td>{reqItem.priority}</td>

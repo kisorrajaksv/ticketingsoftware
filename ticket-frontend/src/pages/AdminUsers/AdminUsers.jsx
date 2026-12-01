@@ -479,7 +479,7 @@ function AdminUsers() {
 
   const validatePhone = (value) => {
     if (!value || !value.trim()) {
-      return 'Mobile number is required.';
+      return '';
     }
     const digits = value.replace(/\D/g, '');
     if (!/^[6-9]/.test(digits)) {
@@ -793,21 +793,20 @@ function AdminUsers() {
 
     const nameErr = validateFullName(formData.full_name, true);
     const emailErr = validateEmail(formData.email);
-    const phoneErr = validatePhone(formData.phone);
     const deptErr = validateDepartment(formData.department);
     const roleErr = validateRole(formData.role);
 
     const errors = {
       full_name: nameErr,
       email: emailErr,
-      phone: phoneErr,
+      phone: '',
       department: deptErr,
       role: roleErr
     };
 
     setCreateFieldErrors(errors);
 
-    if (nameErr || emailErr || phoneErr || deptErr || roleErr) {
+    if (nameErr || emailErr || deptErr || roleErr) {
       setFormError('Please resolve all validation errors before submitting.');
       return;
     }
@@ -816,7 +815,7 @@ function AdminUsers() {
     setSubmitting(true);
 
     try {
-      let formattedPhone = formData.phone.trim();
+      let formattedPhone = (formData.phone || '').trim();
       if (formattedPhone && !formattedPhone.startsWith('+')) {
         formattedPhone = `+91 ${formattedPhone}`;
       }
@@ -824,7 +823,7 @@ function AdminUsers() {
       const payload = {
         ...formData,
         status: 'Active',
-        phone: formattedPhone
+        phone: formattedPhone || null
       };
 
       const response = await axios.post(
@@ -877,7 +876,6 @@ function AdminUsers() {
 
     const nameErr = validateFullName(editFormData.full_name, true);
     const emailErr = validateEmail(editFormData.email);
-    const phoneErr = validatePhone(editFormData.phone);
     const deptErr = validateDepartment(editFormData.department);
     const roleErr = validateRole(editFormData.role);
     const statusErr = validateStatus(editFormData.status);
@@ -885,7 +883,7 @@ function AdminUsers() {
     const errors = {
       full_name: nameErr,
       email: emailErr,
-      phone: phoneErr,
+      phone: '',
       department: deptErr,
       role: roleErr,
       status: statusErr
@@ -893,7 +891,7 @@ function AdminUsers() {
 
     setEditFieldErrors(errors);
 
-    if (nameErr || emailErr || phoneErr || deptErr || roleErr || statusErr) {
+    if (nameErr || emailErr || deptErr || roleErr || statusErr) {
       setFormError('Please resolve all validation errors before submitting.');
       return;
     }
@@ -902,14 +900,14 @@ function AdminUsers() {
     setSubmitting(true);
 
     try {
-      let formattedPhone = editFormData.phone.trim();
+      let formattedPhone = (editFormData.phone || '').trim();
       if (formattedPhone && !formattedPhone.startsWith('+')) {
         formattedPhone = `+91 ${formattedPhone}`;
       }
 
       const payload = {
         ...editFormData,
-        phone: formattedPhone
+        phone: formattedPhone || null
       };
 
       const response = await axios.put(
@@ -1964,66 +1962,34 @@ function AdminUsers() {
                   </div>
                 </div>
 
-                {/* 3. Contact Info: Email & Indian Mobile Number */}
-                <div className="um-form-grid-2">
-                  <div className="um-form-group">
-                    <label htmlFor="create-email">
-                      Email Address <span className="req-star">*</span>
-                    </label>
-                    <div className={`um-input-box ${createFieldErrors.email ? 'um-input-error' : ''}`}>
-                      <Mail size={17} className="um-field-icon" />
-                      <input
-                        id="create-email"
-                        type="email"
-                        name="email"
-                        autoComplete="email"
-                        placeholder="e.g. rahul.sharma@company.com"
-                        value={formData.email}
-                        onChange={handleCreateInputChange}
-                        onBlur={() =>
-                          setCreateFieldErrors((prev) => ({
-                            ...prev,
-                            email: validateEmail(formData.email)
-                          }))
-                        }
-                      />
-                    </div>
-                    {createFieldErrors.email && (
-                      <span className="um-field-error">
-                        <AlertCircle size={12} /> {createFieldErrors.email}
-                      </span>
-                    )}
+                {/* 3. Contact Info: Email Address */}
+                <div className="um-form-group">
+                  <label htmlFor="create-email">
+                    Email Address <span className="req-star">*</span>
+                  </label>
+                  <div className={`um-input-box ${createFieldErrors.email ? 'um-input-error' : ''}`}>
+                    <Mail size={17} className="um-field-icon" />
+                    <input
+                      id="create-email"
+                      type="email"
+                      name="email"
+                      autoComplete="email"
+                      placeholder="e.g. rahul.sharma@company.com"
+                      value={formData.email}
+                      onChange={handleCreateInputChange}
+                      onBlur={() =>
+                        setCreateFieldErrors((prev) => ({
+                          ...prev,
+                          email: validateEmail(formData.email)
+                        }))
+                      }
+                    />
                   </div>
-
-                  <div className="um-form-group">
-                    <label htmlFor="create-phone">
-                      Mobile Number <span className="req-star">*</span>
-                    </label>
-                    <div className={`um-input-box ${createFieldErrors.phone ? 'um-input-error' : ''}`}>
-                      <span className="um-country-prefix">IN +91</span>
-                      <input
-                        id="create-phone"
-                        type="tel"
-                        name="phone"
-                        autoComplete="tel"
-                        placeholder="98765 43210"
-                        maxLength={10}
-                        value={formData.phone}
-                        onChange={handleCreateInputChange}
-                        onBlur={() =>
-                          setCreateFieldErrors((prev) => ({
-                            ...prev,
-                            phone: validatePhone(formData.phone)
-                          }))
-                        }
-                      />
-                    </div>
-                    {createFieldErrors.phone && (
-                      <span className="um-field-error">
-                        <AlertCircle size={12} /> {createFieldErrors.phone}
-                      </span>
-                    )}
-                  </div>
+                  {createFieldErrors.email && (
+                    <span className="um-field-error">
+                      <AlertCircle size={12} /> {createFieldErrors.email}
+                    </span>
+                  )}
                 </div>
 
                 {/* 4. Work Info: Department, Role & Account Status in 3-column layout */}
@@ -2249,64 +2215,32 @@ function AdminUsers() {
                   </div>
                 </div>
 
-                <div className="um-form-grid-2">
-                  <div className="um-form-group">
-                    <label htmlFor="edit-email">
-                      Email Address <span className="req-star">*</span>
-                    </label>
-                    <div className={`um-input-box ${editFieldErrors.email ? 'um-input-error' : ''}`}>
-                      <Mail size={17} className="um-field-icon" />
-                      <input
-                        id="edit-email"
-                        type="email"
-                        name="email"
-                        autoComplete="email"
-                        value={editFormData.email}
-                        onChange={handleEditInputChange}
-                        onBlur={() =>
-                          setEditFieldErrors((prev) => ({
-                            ...prev,
-                            email: validateEmail(editFormData.email)
-                          }))
-                        }
-                      />
-                    </div>
-                    {editFieldErrors.email && (
-                      <span className="um-field-error">
-                        <AlertCircle size={12} /> {editFieldErrors.email}
-                      </span>
-                    )}
+                <div className="um-form-group">
+                  <label htmlFor="edit-email">
+                    Email Address <span className="req-star">*</span>
+                  </label>
+                  <div className={`um-input-box ${editFieldErrors.email ? 'um-input-error' : ''}`}>
+                    <Mail size={17} className="um-field-icon" />
+                    <input
+                      id="edit-email"
+                      type="email"
+                      name="email"
+                      autoComplete="email"
+                      value={editFormData.email}
+                      onChange={handleEditInputChange}
+                      onBlur={() =>
+                        setEditFieldErrors((prev) => ({
+                          ...prev,
+                          email: validateEmail(editFormData.email)
+                        }))
+                      }
+                    />
                   </div>
-
-                  <div className="um-form-group">
-                    <label htmlFor="edit-phone">
-                      Mobile Number <span className="req-star">*</span>
-                    </label>
-                    <div className={`um-input-box ${editFieldErrors.phone ? 'um-input-error' : ''}`}>
-                      <span className="um-country-prefix">IN +91</span>
-                      <input
-                        id="edit-phone"
-                        type="tel"
-                        name="phone"
-                        autoComplete="tel"
-                        placeholder="98765 43210"
-                        maxLength={10}
-                        value={editFormData.phone}
-                        onChange={handleEditInputChange}
-                        onBlur={() =>
-                          setEditFieldErrors((prev) => ({
-                            ...prev,
-                            phone: validatePhone(editFormData.phone)
-                          }))
-                        }
-                      />
-                    </div>
-                    {editFieldErrors.phone && (
-                      <span className="um-field-error">
-                        <AlertCircle size={12} /> {editFieldErrors.phone}
-                      </span>
-                    )}
-                  </div>
+                  {editFieldErrors.email && (
+                    <span className="um-field-error">
+                      <AlertCircle size={12} /> {editFieldErrors.email}
+                    </span>
+                  )}
                 </div>
 
                 {/* Work Info: Department, Role & Status in 3-column layout */}

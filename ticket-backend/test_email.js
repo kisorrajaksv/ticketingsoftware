@@ -10,9 +10,10 @@ dotenv.config({ path: path.join(__dirname, '.env') });
 const targetEmail = process.argv[2] || process.env.EMAIL_FROM_ADDRESS || process.env.EMAIL_USER || 'test@example.com';
 
 console.log(`\n======================================================`);
-console.log(`🚀 [BREVO API EMAIL DIAGNOSTIC]`);
+console.log(`🚀 [EMAIL DISPATCHER DIAGNOSTIC]`);
 console.log(`Target:          ${targetEmail}`);
-console.log(`Brevo API Key:   ${process.env.BREVO_API_KEY ? 'Configured' : 'Missing'}`);
+console.log(`Brevo API Key:   ${process.env.BREVO_API_KEY ? 'Configured' : 'Not set'}`);
+console.log(`Gmail/SMTP:      ${process.env.EMAIL_USER && (process.env.EMAIL_APP_PASSWORD || process.env.EMAIL_PASS) ? 'Configured' : 'Not set'}`);
 console.log(`Sender Identity: ${process.env.EMAIL_FROM || process.env.EMAIL_FROM_ADDRESS || process.env.EMAIL_USER || 'not set'}`);
 console.log(`======================================================\n`);
 

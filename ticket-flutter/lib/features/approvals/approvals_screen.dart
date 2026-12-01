@@ -44,8 +44,12 @@ class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
     final socket = ref.read(socketServiceProvider);
     socket.connect(userId: ref.read(authProvider).userId);
     _socketSub = socket.events.listen((event) {
-      if (const {'data_synced', 'approvals_updated', 'approval_updated'}
-          .contains(event.name)) {
+      if (const {
+        'data_synced',
+        'approvals_updated',
+        'approval_created',
+        'approval_updated',
+      }.contains(event.name)) {
         _fetchApprovals(silent: true);
       }
     });

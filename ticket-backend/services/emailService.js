@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import nodemailer from 'nodemailer';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,7 +19,7 @@ const resolveSenderEmail = () =>
   extractValidEmail(process.env.EMAIL_FROM_ADDRESS) ||
   extractValidEmail(process.env.EMAIL_USER) ||
   extractValidEmail(process.env.EMAIL_FROM) ||
-  'projectdemo691@gmail.com';
+  'qalead.ksv@gmail.com';
 
 const resolveSenderHeader = () => {
   const explicit = (process.env.EMAIL_FROM || '').trim();
@@ -38,14 +39,38 @@ const formatBrevoError = (data, statusText) => {
   return rawMsg;
 };
 
-/**
- * Returns true if Brevo HTTP API key is configured in environment
- */
-export const isEmailConfigured = () => Boolean((process.env.BREVO_API_KEY || '').trim());
+let _smtpTransporter = null;
+const getSmtpTransporter = () => {
+  const user = (process.env.EMAIL_USER || process.env.EMAIL_FROM || '').trim();
+  const pass = (process.env.EMAIL_APP_PASSWORD || process.env.EMAIL_PASS || process.env.EMAIL_PASSWORD || '').trim();
+  if (!user || !pass) return null;
+  if (!_smtpTransporter) {
+    _smtpTransporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: { user, pass },
+      pool: true,
+      maxConnections: 3,
+      maxMessages: 100
+    });
+  }
+  return _smtpTransporter;
+};
 
 /**
- * Brevo HTTP REST API email dispatcher (HTTPS Port 443 — zero SMTP overhead or timeouts).
- * Falls back cleanly to console logging if BREVO_API_KEY is unset or fails.
+ * Returns true if Brevo HTTP API key or Gmail SMTP is configured in environment
+ */
+export const isEmailConfigured = () => {
+  const brevoKey = (process.env.BREVO_API_KEY || '').trim();
+  const user = (process.env.EMAIL_USER || process.env.EMAIL_FROM || '').trim();
+  const pass = (process.env.EMAIL_APP_PASSWORD || process.env.EMAIL_PASS || process.env.EMAIL_PASSWORD || '').trim();
+  return Boolean(brevoKey || (user && pass));
+};
+
+/**
+ * Dual Email Dispatcher:
+ * 1. Brevo HTTP REST API (if BREVO_API_KEY is configured).
+ * 2. Gmail SMTP via Nodemailer (if EMAIL_USER & EMAIL_APP_PASSWORD are configured).
+ * 3. Falls back cleanly to console dev logging only if both are unavailable.
  */
 export const dispatchEmail = async ({
   to,
@@ -67,6 +92,7 @@ export const dispatchEmail = async ({
   let lastError = null;
   const brevoKey = (process.env.BREVO_API_KEY || '').trim();
 
+  // 1. Try Brevo HTTPS API if key is set
   if (brevoKey) {
     try {
       const fromEmail = resolveSenderEmail();
@@ -105,7 +131,32 @@ export const dispatchEmail = async ({
     }
   }
 
-  // Console Dev Simulation fallback (when BREVO_API_KEY is unset or delivery failed)
+  // 2. Try Gmail SMTP via Nodemailer if credentials are set
+  const smtpTransporter = getSmtpTransporter();
+  if (smtpTransporter) {
+    try {
+      const fromHeader = resolveSenderHeader();
+      const info = await smtpTransporter.sendMail({
+        from: fromHeader,
+        to,
+        subject,
+        text,
+        html,
+        replyTo: (replyTo && extractValidEmail(replyTo)) || resolveSenderEmail(),
+        headers: {
+          'X-Priority': '3',
+          'X-Auto-Response-Suppress': 'All'
+        }
+      });
+      console.log(`✅ [Gmail SMTP] Email delivered to ${to} (Message ID: ${info.messageId})`);
+      return { success: true, simulated: false, provider: 'gmail-smtp', messageId: info.messageId };
+    } catch (smtpErr) {
+      lastError = smtpErr.message;
+      console.warn(`⚠️ [Gmail SMTP] Error for ${to}:`, smtpErr.message);
+    }
+  }
+
+  // Console Dev Simulation fallback (when live delivery failed or neither provider is configured)
   console.log(`\n======================================================`);
   console.log(`📧 [EMAIL SERVICE - CONSOLE FALLBACK]`);
   console.log(`To: ${to}`);
@@ -124,56 +175,66 @@ export const dispatchEmail = async ({
     success: false,
     simulated: true,
     delivery_attempted: Boolean(lastError),
-    error: lastError || 'BREVO_API_KEY is not configured in environment.',
+    error: lastError || 'Neither Brevo API key nor Gmail SMTP credentials are configured in environment.',
     code,
     temporary_password: password,
     message: lastError
       ? `Email delivery failed: ${lastError}`
-      : 'BREVO_API_KEY not configured (credentials logged to server console).'
+      : 'Email provider not configured (credentials logged to server console).'
   };
 };
 
 /**
- * Returns live diagnostic health of Brevo HTTP REST API configuration
+ * Returns live diagnostic health of email configuration (Brevo or Gmail SMTP)
  */
 export const checkEmailStatus = async () => {
   const brevoKey = (process.env.BREVO_API_KEY || '').trim();
+  const smtpTransporter = getSmtpTransporter();
   const status = {
-    configured: Boolean(brevoKey),
-    provider: brevoKey ? 'brevo' : 'none',
+    configured: Boolean(brevoKey || smtpTransporter),
+    provider: brevoKey ? 'brevo' : smtpTransporter ? 'gmail-smtp' : 'none',
     user: resolveSenderEmail(),
     from: resolveSenderHeader(),
     transporter_ready: false,
     diagnostic: ''
   };
 
-  if (!brevoKey) {
-    status.diagnostic = 'BREVO_API_KEY is not set in environment.';
-    return status;
-  }
-
-  try {
-    const res = await fetch('https://api.brevo.com/v3/account', {
-      method: 'GET',
-      signal: AbortSignal.timeout(4000),
-      headers: {
-        'api-key': brevoKey,
-        'Accept': 'application/json'
+  if (brevoKey) {
+    try {
+      const res = await fetch('https://api.brevo.com/v3/account', {
+        method: 'GET',
+        signal: AbortSignal.timeout(4000),
+        headers: {
+          'api-key': brevoKey,
+          'Accept': 'application/json'
+        }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        status.transporter_ready = true;
+        status.diagnostic = `Brevo HTTP API connected (${data.email || resolveSenderEmail()}).`;
+        return status;
       }
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      status.transporter_ready = true;
-      status.diagnostic = `Brevo HTTP API connected (${data.email || resolveSenderEmail()}).`;
-    } else {
-      status.transporter_ready = false;
-      status.diagnostic = formatBrevoError(data, res.statusText);
+    } catch (err) {
+      status.diagnostic = `Brevo check failed: ${err.message}. `;
     }
-  } catch (err) {
-    status.transporter_ready = false;
-    status.diagnostic = `Brevo API connection check failed: ${err.message}`;
   }
 
+  if (smtpTransporter) {
+    try {
+      await smtpTransporter.verify();
+      status.transporter_ready = true;
+      status.provider = 'gmail-smtp';
+      status.diagnostic = `Gmail SMTP connected (${resolveSenderEmail()}).`;
+      return status;
+    } catch (err) {
+      status.transporter_ready = false;
+      status.diagnostic = `SMTP verification failed: ${err.message}`;
+      return status;
+    }
+  }
+
+  status.diagnostic = 'Neither BREVO_API_KEY nor EMAIL_USER/EMAIL_APP_PASSWORD are set.';
   return status;
 };
 

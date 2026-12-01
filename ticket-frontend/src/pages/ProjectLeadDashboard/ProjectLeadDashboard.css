@@ -452,6 +452,32 @@
   color: #0F172A;
 }
 
+.pld-btn-action.deploy {
+  background: #2563EB;
+  color: #FFFFFF;
+  border-color: #2563EB;
+}
+.pld-btn-action.deploy:hover {
+  background: #1D4ED8;
+  border-color: #1D4ED8;
+}
+.pld-btn-action.deploy.pending {
+  background: #FFFBEB;
+  color: #D97706;
+  border-color: #FDE68A;
+}
+.pld-btn-action.deploy.pending:hover {
+  background: #FEF3C7;
+}
+.pld-btn-action.deploy.approved {
+  background: #ECFDF5;
+  color: #059669;
+  border-color: #A7F3D0;
+}
+.pld-btn-action.deploy.approved:hover {
+  background: #D1FAE5;
+}
+
 /* Filters Bar */
 .pld-filters-bar {
   display: flex;
