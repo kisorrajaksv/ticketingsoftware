@@ -717,13 +717,7 @@ export default function AdminProjectWorkspace() {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    const fileExt = file.name.split('.').pop()?.toLowerCase();
-    if (!fileExt || !ALLOWED_DOCUMENT_EXTENSIONS.includes(fileExt)) {
-      setDocUploadModalError('Invalid file type. Allowed formats: Images, Video, Audio, PDF, Word, Excel/CSV, PowerPoint, Text/Code, ZIP, and APK.');
-      event.target.value = '';
-      return;
-    }
-
+    const fileExt = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase() : '';
     const maxBytes = getDocumentMaxBytes(fileExt);
     const maxSizeMb = Math.round(maxBytes / (1024 * 1024));
     if (file.size === 0) {
@@ -2237,13 +2231,12 @@ export default function AdminProjectWorkspace() {
                       <span>
                         {selectedDocFile
                           ? `${(selectedDocFile.size > 1024 * 1024 ? `${(selectedDocFile.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(selectedDocFile.size / 1024))} KB`)} • Click to replace`
-                          : 'Images, PDF, Word, Excel/CSV, PPT/PPTX, Text (25MB) or Video/ZIP/APK (100MB)'}
+                          : 'All file types supported (up to 25MB; Video/ZIP/APK up to 100MB)'}
                       </span>
                     </div>
                     <input
                       id="pw-upload-doc-file-input"
                       type="file"
-                      accept={ALLOWED_DOCUMENT_ACCEPT}
                       onChange={handleSelectDocFile}
                       disabled={docUploadLoading}
                       style={{ display: 'none' }}
