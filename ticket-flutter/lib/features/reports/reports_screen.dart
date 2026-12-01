@@ -373,46 +373,47 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isNarrow = constraints.maxWidth < 760;
+        final softBlue =
+            isDark ? AppColors.primary.withValues(alpha: 0.18) : AppColors.primarySoft;
         final cards = [
           _kpiCard(
             cardBg: cardBg,
             borderCol: borderCol,
             primaryInk: primaryInk,
             accent: AppColors.primary,
-            iconBg: isDark ? AppColors.primary.withValues(alpha: 0.18) : AppColors.primarySoft,
+            iconBg: softBlue,
             icon: Icons.folder_copy_outlined,
             label: 'Monitored Projects',
             value: '$monitored',
             badgeText: 'Active Tracks',
-            badgeBg: isDark ? AppColors.primary.withValues(alpha: 0.18) : AppColors.primarySoft,
+            badgeBg: softBlue,
             badgeTextCol: AppColors.primary,
           ),
           _kpiCard(
             cardBg: cardBg,
             borderCol: borderCol,
             primaryInk: primaryInk,
-            accent: AppColors.success,
-            iconBg: isDark ? AppColors.success.withValues(alpha: 0.18) : AppColors.successSoft,
+            accent: AppColors.primary,
+            iconBg: softBlue,
             icon: Icons.done_all_rounded,
             label: 'Total Test Cases',
             value: '$totalCases',
             badgeText: '$totalPassed Passed',
-            badgeBg: isDark ? AppColors.success.withValues(alpha: 0.18) : AppColors.successSoft,
-            badgeTextCol: AppColors.success,
+            badgeBg: softBlue,
+            badgeTextCol: AppColors.primary,
           ),
           _kpiCard(
             cardBg: cardBg,
             borderCol: borderCol,
             primaryInk: primaryInk,
-            accent: AppColors.warning,
-            iconBg: isDark ? AppColors.warning.withValues(alpha: 0.18) : AppColors.warningSoft,
+            accent: AppColors.primary,
+            iconBg: softBlue,
             icon: Icons.trending_up_rounded,
             label: 'Global Pass Rate',
             value: '$passRate%',
-            valueColor: AppColors.warning,
             badgeText: 'Pass Ratio',
-            badgeBg: isDark ? AppColors.warning.withValues(alpha: 0.18) : AppColors.warningSoft,
-            badgeTextCol: AppColors.warning,
+            badgeBg: softBlue,
+            badgeTextCol: AppColors.primary,
           ),
         ];
 
@@ -1002,10 +1003,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: AppColors.successSoft,
+                  color: softBlue,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.groups_outlined, color: AppColors.success, size: 19),
+                child: const Icon(Icons.groups_outlined, color: AppColors.primary, size: 19),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1023,7 +1024,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                           decoration: BoxDecoration(
-                            color: AppColors.successSoft,
+                            color: softBlue,
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
@@ -1031,7 +1032,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                             style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.success,
+                              color: AppColors.primary,
                             ),
                           ),
                         ),

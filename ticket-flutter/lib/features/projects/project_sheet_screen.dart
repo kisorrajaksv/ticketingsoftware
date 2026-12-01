@@ -3773,6 +3773,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
 
     try {
       final dio = ref.read(dioClientProvider).dio;
+      final mod = (row['module'] ?? row['col_module'] ?? '').toString().trim();
       final res = await dio.post<Map<String, dynamic>>('/admin/tickets', data: {
         'title': title.isEmpty
             ? '${isRec ? 'Recommendation' : 'Failed Test Case'} #${rowIdx + 1}'
@@ -3780,6 +3781,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
         'description':
             'Expected: ${row['expected_result'] ?? '—'}\nActual: ${row['actual_result'] ?? '—'}\nSteps: ${row['test_steps'] ?? '—'}$extraEvidenceNote',
         'project_id': int.tryParse(widget.projectId),
+        if (mod.isNotEmpty) 'module': mod,
         'severity': severity,
         'priority': severity,
         'type': isRec ? 'Recommendation' : 'Bug',

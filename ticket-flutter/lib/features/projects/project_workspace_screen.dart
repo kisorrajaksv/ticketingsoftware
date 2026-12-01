@@ -15,6 +15,8 @@ import '../../core/storage/auth_storage.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/responsive_shell.dart';
 import '../../shared/widgets/status_badge.dart';
+import '../tickets/ticket_detail_dialog.dart';
+import 'document_preview_dialog.dart';
 
 class ProjectWorkspaceScreen extends ConsumerStatefulWidget {
   const ProjectWorkspaceScreen({
@@ -34,7 +36,14 @@ class ProjectWorkspaceScreen extends ConsumerStatefulWidget {
 }
 
 class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen> {
-  static const _sections = ['sheet', 'tickets', 'members', 'documents', 'details'];
+  static const _sections = [
+    'sheet',
+    'tickets',
+    'members',
+    'documents',
+    'testing-request',
+    'details',
+  ];
 
   bool _loading = true;
   String? _error;
@@ -44,6 +53,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
   List<Map<String, dynamic>> _tickets = [];
   List<Map<String, dynamic>> _documents = [];
   List<Map<String, dynamic>> _developers = [];
+  List<Map<String, dynamic>> _testingRequests = [];
   String _appUrl = '';
   String _githubUrl = '';
   bool _linksLocked = false;
@@ -54,9 +64,20 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
   final _githubUrlCtrl = TextEditingController();
   bool _savingLinks = false;
 
+  String _testingPriority = 'High';
+  final _testingNotesCtrl = TextEditingController();
+  bool _testingSubmitting = false;
+
+  bool get _canManageTestingRequest {
+    final roleLower = (ref.read(authProvider).role ?? '').trim().toLowerCase();
+    return const {'manager', 'project lead', 'admin', 'super admin'}
+        .contains(roleLower);
+  }
+
   int get _selectedTab {
     final idx = _sections.indexOf(widget.section.toLowerCase());
-    return idx >= 0 ? idx : 4;
+    if (idx == 4 && !_canManageTestingRequest) return 5;
+    return idx >= 0 ? idx : 5;
   }
 
   @override
@@ -78,6 +99,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
     _socketSub?.cancel();
     _appUrlCtrl.dispose();
     _githubUrlCtrl.dispose();
+    _testingNotesCtrl.dispose();
     super.dispose();
   }
 
@@ -149,6 +171,22 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                 data: const <String, dynamic>{},
               ),
             ),
+        if (_canManageTestingRequest)
+          dio
+              .get<List<dynamic>>('/admin/projects/$actualId/testing-requests')
+              .catchError(
+                (_) => Response(
+                  requestOptions: RequestOptions(path: ''),
+                  data: const <dynamic>[],
+                ),
+              )
+        else
+          Future.value(
+            Response<dynamic>(
+              requestOptions: RequestOptions(path: ''),
+              data: const <dynamic>[],
+            ),
+          ),
       ]);
 
       final sheetsPayload =
@@ -171,6 +209,10 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
           .toList();
       final linksData =
           (results[4].data as Map?)?.cast<String, dynamic>() ?? const {};
+      final testingReqs = ((results[5].data as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => e.cast<String, dynamic>())
+          .toList();
 
       if (!mounted) return;
       setState(() {
@@ -179,6 +221,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
         _tickets = tickets;
         _documents = docs;
         _developers = devs;
+        _testingRequests = testingReqs;
         _appUrl = (linksData['application_url'] ?? matched?['application_url'] ?? '')
             .toString();
         _githubUrl = (linksData['application_github_link'] ??
@@ -454,16 +497,23 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
     final projStatus = (p?['status'] ?? 'Active').toString();
     final projType = (p?['department'] ?? 'Website').toString();
 
-    const modules = [
+    final modules = <(int, String, String, String, IconData)>[
       (0, 'sheet', 'Sheet', 'Project test sheets', Icons.description_outlined),
       (1, 'tickets', 'Tickets', 'Issues for this project', Icons.confirmation_number_outlined),
       (2, 'members', 'Project Members', 'Lead, Developers & QA', Icons.people_outline),
       (3, 'documents', 'Documents', 'Project document record', Icons.article_outlined),
-      (4, 'details', 'Details', 'Project information', Icons.folder_outlined),
+      if (_canManageTestingRequest)
+        (4, 'testing-request', 'Testing Request', 'Start testing approval', Icons.send_outlined),
+      (5, 'details', 'Details', 'Project information', Icons.folder_outlined),
     ];
 
     final activeIdx = _selectedTab;
-    final sectionTitle = modules[activeIdx].$3;
+    final sectionTitle = modules
+        .firstWhere(
+          (m) => m.$1 == activeIdx,
+          orElse: () => modules.last,
+        )
+        .$3;
     final projectsBase = RoleRoutes.getRolePath('/projects', role);
 
     return ResponsiveShell(
@@ -709,9 +759,9 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'PROJECT CONTENTS',
-                              style: TextStyle(
+                            Text(
+                              activeIdx == 4 ? 'QA TESTING WORKFLOW' : 'PROJECT CONTENTS',
+                              style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 0.6,
@@ -720,7 +770,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              sectionTitle,
+                              activeIdx == 4 ? 'Request to Start Testing' : sectionTitle,
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w800,
@@ -730,6 +780,14 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                           ],
                         ),
                         const Spacer(),
+                        if (activeIdx == 4 && _testingRequests.isNotEmpty)
+                          StatusBadge(
+                            label:
+                                'Latest: ${_testingRequests.first['status'] ?? 'Pending'} (${_testingRequests.first['req_code'] ?? ''})',
+                            tone: _testingStatusTone(
+                              (_testingRequests.first['status'] ?? 'Pending').toString(),
+                            ),
+                          ),
                         if (activeIdx == 0)
                           ElevatedButton.icon(
                             onPressed: _openCreateSheetDialog,
@@ -753,6 +811,7 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                       1 => _buildTicketsTab(primaryInk),
                       2 => _buildMembersTab(primaryInk, softBlue, border),
                       3 => _buildDocumentsTab(primaryInk),
+                      4 => _buildTestingRequestTab(p, primaryInk, softBlue, border, isDark),
                       _ => _buildDetailsTab(p, primaryInk, border, isDark),
                     },
                   ],
@@ -1141,40 +1200,69 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
       children: [
         for (var i = 0; i < _tickets.length; i++) ...[
           if (i > 0) const Divider(height: 16),
-          Row(
-            children: [
-              StatusBadge(
-                label: (_tickets[i]['ticket_code'] ?? '#${_tickets[i]['id']}').toString(),
-                tone: BadgeTone.primary,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      (_tickets[i]['title'] ?? 'Untitled').toString(),
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: primaryInk,
-                      ),
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => showTicketDetailDialog(
+              context: context,
+              dio: ref.read(dioClientProvider).dio,
+              ticket: _tickets[i],
+              onSnack: _showSnack,
+              onUpdated: () => _fetchWorkspace(silent: true),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+              child: Row(
+                children: [
+                  StatusBadge(
+                    label: (_tickets[i]['ticket_code'] ?? '#${_tickets[i]['id']}').toString(),
+                    tone: BadgeTone.primary,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          (_tickets[i]['title'] ?? 'Untitled').toString(),
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: primaryInk,
+                          ),
+                        ),
+                        Text(
+                          'Assignee: ${_tickets[i]['assigned_to'] ?? 'Unassigned'} • Severity: ${_tickets[i]['severity'] ?? 'Medium'}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      'Assignee: ${_tickets[i]['assigned_to'] ?? 'Unassigned'} • Severity: ${_tickets[i]['severity'] ?? 'Medium'}',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.textSecondary,
-                      ),
+                  ),
+                  StatusBadge(
+                    label: (_tickets[i]['status'] ?? 'Open').toString(),
+                    tone: BadgeTone.neutral,
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'View Ticket',
+                    icon: const Icon(
+                      Icons.visibility_outlined,
+                      size: 18,
+                      color: AppColors.primary,
                     ),
-                  ],
-                ),
+                    onPressed: () => showTicketDetailDialog(
+                      context: context,
+                      dio: ref.read(dioClientProvider).dio,
+                      ticket: _tickets[i],
+                      onSnack: _showSnack,
+                      onUpdated: () => _fetchWorkspace(silent: true),
+                    ),
+                  ),
+                ],
               ),
-              StatusBadge(
-                label: (_tickets[i]['status'] ?? 'Open').toString(),
-                tone: BadgeTone.neutral,
-              ),
-            ],
+            ),
           ),
         ],
       ],
@@ -1950,63 +2038,206 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
     }
   }
 
+  Future<void> _downloadDocument(Map<String, dynamic> doc) async {
+    final actualId = '${_project?['id'] ?? widget.projectId}';
+    final docId = doc['id'];
+    final fileName = (doc['original_name'] ??
+            doc['file_name'] ??
+            doc['name'] ??
+            'document')
+        .toString();
+    try {
+      final dio = ref.read(dioClientProvider).dio;
+      final res = await dio.get<List<int>>(
+        '/admin/projects/$actualId/documents/$docId/download',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final bytes = Uint8List.fromList(res.data ?? const []);
+      if (bytes.isEmpty) {
+        _showSnack('Document file is empty or unavailable.', isError: true);
+        return;
+      }
+      final saved = await FilePicker.saveFile(
+        dialogTitle: 'Download Document',
+        fileName: fileName,
+        bytes: bytes,
+      );
+      if (saved != null && saved.toString().isNotEmpty) {
+        _showSnack('Downloaded "$fileName".');
+      } else {
+        _showSnack('Saved "$fileName".');
+      }
+    } catch (err) {
+      _showSnack(DioClient.parseError(err).message, isError: true);
+    }
+  }
+
+  Future<void> _previewDocument(Map<String, dynamic> doc) async {
+    final actualId = '${_project?['id'] ?? widget.projectId}';
+    final docId = doc['id'];
+    final fileName = (doc['original_name'] ??
+            doc['file_name'] ??
+            doc['name'] ??
+            'document')
+        .toString();
+    final fileType = (doc['file_type'] ?? '').toString();
+
+    Uint8List? bytes;
+    String? loadErr;
+    try {
+      final dio = ref.read(dioClientProvider).dio;
+      final res = await dio.get<List<int>>(
+        '/admin/projects/$actualId/documents/$docId/download',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      bytes = Uint8List.fromList(res.data ?? const []);
+    } catch (err) {
+      loadErr = DioClient.parseError(err).message;
+    }
+
+    if (!mounted) return;
+    await showDocumentPreviewDialog(
+      context: context,
+      fileName: fileName,
+      fileType: fileType,
+      bytes: bytes,
+      loadError: loadErr,
+      onDownload: () => _downloadDocument(doc),
+    );
+  }
+
   Widget _buildDocumentsTab(Color primaryInk) {
     final canEdit = _canEditDocsAndLinks;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final border = isDark ? AppColors.darkBorder : AppColors.border;
+    final subSurface =
+        isDark ? AppColors.darkSurface : const Color(0xFFF8FAFC);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Text(
-              'Application & Repository Links',
-              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: primaryInk),
-            ),
-            const Spacer(),
-            if (_linksLocked)
-              const StatusBadge(label: 'Locked', tone: BadgeTone.warning),
-          ],
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _appUrlCtrl,
-          enabled: !_linksLocked,
-          decoration: const InputDecoration(
-            labelText: 'Application URL',
-            hintText: 'https://app.example.com',
-            prefixIcon: Icon(Icons.public, size: 18),
+        // Redesigned Side-by-Side Application & Repository URLs Card
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: subSurface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.link, size: 18, color: AppColors.primary),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Application & Repository Links',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                      color: primaryInk,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (_linksLocked)
+                    const StatusBadge(label: 'Locked', tone: BadgeTone.warning),
+                ],
+              ),
+              const SizedBox(height: 14),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final appField = TextField(
+                    controller: _appUrlCtrl,
+                    enabled: !_linksLocked,
+                    decoration: InputDecoration(
+                      labelText: 'Application URL',
+                      hintText: 'https://app.example.com',
+                      prefixIcon: const Icon(Icons.public, size: 18),
+                      filled: true,
+                      fillColor: isDark ? AppColors.darkSurface : Colors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: border),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: border),
+                      ),
+                    ),
+                  );
+                  final repoField = TextField(
+                    controller: _githubUrlCtrl,
+                    enabled: !_linksLocked,
+                    decoration: InputDecoration(
+                      labelText: 'GitHub Repository URL',
+                      hintText: 'https://github.com/org/repo',
+                      prefixIcon: const Icon(Icons.code, size: 18),
+                      filled: true,
+                      fillColor: isDark ? AppColors.darkSurface : Colors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: border),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: border),
+                      ),
+                    ),
+                  );
+
+                  if (constraints.maxWidth >= 640) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: appField),
+                        const SizedBox(width: 14),
+                        Expanded(child: repoField),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      appField,
+                      const SizedBox(height: 12),
+                      repoField,
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerRight,
+                child: ElevatedButton.icon(
+                  onPressed: (_linksLocked || _savingLinks) ? null : _saveLinks,
+                  icon: _savingLinks
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.save_outlined, size: 16),
+                  label: Text(_savingLinks ? 'Saving...' : 'Save Links'),
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _githubUrlCtrl,
-          enabled: !_linksLocked,
-          decoration: const InputDecoration(
-            labelText: 'GitHub Repository URL',
-            hintText: 'https://github.com/org/repo',
-            prefixIcon: Icon(Icons.code, size: 18),
-          ),
-        ),
-        const SizedBox(height: 14),
-        Align(
-          alignment: Alignment.centerRight,
-          child: ElevatedButton(
-            onPressed: (_linksLocked || _savingLinks) ? null : _saveLinks,
-            child: _savingLinks
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
-                : const Text('Save Links'),
-          ),
-        ),
-        const Divider(height: 28),
+        const SizedBox(height: 22),
         Row(
           children: [
             Expanded(
               child: Text(
-                'Project Documents (${_documents.length})',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: primaryInk),
+                'Uploaded Documents (${_documents.length})',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: primaryInk,
+                ),
               ),
             ),
             if (_documentsLocked) ...[
@@ -2027,15 +2258,23 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
             padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: border),
             ),
             child: Column(
               children: [
-                const Icon(Icons.description_outlined, size: 34, color: AppColors.textMuted),
+                const Icon(
+                  Icons.description_outlined,
+                  size: 34,
+                  color: AppColors.textMuted,
+                ),
                 const SizedBox(height: 8),
                 Text(
                   'No Documents Uploaded Yet',
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: primaryInk),
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: primaryInk,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -2043,54 +2282,579 @@ class _ProjectWorkspaceScreenState extends ConsumerState<ProjectWorkspaceScreen>
                       ? 'Upload specifications, test plans, builds, or any project file.'
                       : 'No documents have been uploaded for this project yet.',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ],
             ),
           )
         else
           for (var i = 0; i < _documents.length; i++) ...[
-            if (i > 0) const Divider(height: 14),
-            Row(
-              children: [
-                const Icon(Icons.description_outlined, size: 18, color: AppColors.primary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
+            if (i > 0) const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: subSurface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: border),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.description_outlined,
+                    size: 20,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          (_documents[i]['name'] ??
+                                  _documents[i]['original_name'] ??
+                                  _documents[i]['file_name'] ??
+                                  'Document')
+                              .toString(),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: primaryInk,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            if ((_documents[i]['file_type'] ?? '')
+                                .toString()
+                                .isNotEmpty)
+                              _documents[i]['file_type'].toString(),
+                            if ((_documents[i]['file_size'] ?? '')
+                                .toString()
+                                .isNotEmpty)
+                              _documents[i]['file_size'].toString(),
+                            if ((_documents[i]['uploaded_by'] ?? '')
+                                .toString()
+                                .isNotEmpty)
+                              'By ${_documents[i]['uploaded_by']}',
+                          ].join(' • '),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_documents[i]['is_locked'] == true) ...[
+                    const StatusBadge(label: 'Locked', tone: BadgeTone.warning),
+                    const SizedBox(width: 8),
+                  ],
+                  TextButton.icon(
+                    onPressed: () => _previewDocument(_documents[i]),
+                    icon: const Icon(Icons.visibility_outlined, size: 16),
+                    label: const Text('Preview'),
+                  ),
+                  const SizedBox(width: 4),
+                  OutlinedButton.icon(
+                    onPressed: () => _downloadDocument(_documents[i]),
+                    icon: const Icon(Icons.download_outlined, size: 16),
+                    label: const Text('Download'),
+                  ),
+                  if (canEdit &&
+                      !_documentsLocked &&
+                      _documents[i]['is_locked'] != true) ...[
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Delete Document',
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: AppColors.danger,
+                      ),
+                      onPressed: () => _deleteDocument(_documents[i]),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+      ],
+    );
+  }
+
+  BadgeTone _testingStatusTone(String status) {
+    switch (status.trim().toLowerCase()) {
+      case 'approved':
+        return BadgeTone.success;
+      case 'rejected':
+        return BadgeTone.danger;
+      case 'pending':
+        return BadgeTone.warning;
+      default:
+        return BadgeTone.neutral;
+    }
+  }
+
+  Future<void> _submitTestingRequest() async {
+    if (!_canManageTestingRequest) {
+      _showSnack(
+        'Access Denied: Only Project Lead and Manager can raise a request for testing.',
+        isError: true,
+      );
+      return;
+    }
+    if (_testingRequests.isNotEmpty &&
+        (_testingRequests.first['status'] ?? '').toString().trim().toLowerCase() ==
+            'pending') {
+      _showSnack('A testing request is already pending QA Lead approval.', isError: true);
+      return;
+    }
+
+    final notes = _testingNotesCtrl.text.trim();
+    if (notes.length > 1000) {
+      _showSnack('Testing Notes must be 1000 characters or fewer.', isError: true);
+      return;
+    }
+    if (notes.isNotEmpty && !RegExp(r'[a-zA-Z]').hasMatch(notes)) {
+      _showSnack('Testing Notes must include meaningful text (letters).', isError: true);
+      return;
+    }
+
+    final actualId = '${_project?['id'] ?? widget.projectId}';
+    setState(() => _testingSubmitting = true);
+    try {
+      final dio = ref.read(dioClientProvider).dio;
+      final res = await dio.post<Map<String, dynamic>>(
+        '/admin/projects/$actualId/testing-request',
+        data: {
+          'priority': _testingPriority,
+          'details': notes,
+        },
+      );
+      final approval = res.data?['approval'];
+      if (!mounted) return;
+      setState(() {
+        if (approval is Map) {
+          _testingRequests = [
+            approval.cast<String, dynamic>(),
+            ..._testingRequests,
+          ];
+        }
+        _testingNotesCtrl.clear();
+      });
+      final reqCode = approval is Map ? (approval['req_code'] ?? 'Submitted') : 'Submitted';
+      _showSnack(
+        'Testing request ($reqCode) sent to QA Lead\'s Approvals & Requests module.',
+      );
+    } catch (err) {
+      _showSnack(DioClient.parseError(err).message, isError: true);
+    } finally {
+      if (mounted) setState(() => _testingSubmitting = false);
+    }
+  }
+
+  Widget _buildTestingRequestTab(
+    Map<String, dynamic>? project,
+    Color primaryInk,
+    Color softBlue,
+    Color border,
+    bool isDark,
+  ) {
+    final projName = (project?['name'] ?? 'Project').toString();
+    final projCode = (project?['project_code'] ?? 'PRJ').toString();
+    final latestPending = _testingRequests.isNotEmpty &&
+        (_testingRequests.first['status'] ?? '').toString().trim().toLowerCase() ==
+            'pending';
+    final subSurface =
+        isDark ? AppColors.darkSurface : const Color(0xFFF8FAFC);
+
+    Widget summaryTile(String label, String value) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: subSurface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label.toUpperCase(),
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.5,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              value,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: primaryInk,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Project Readiness Summary + Request Form Card
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: subSurface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final cols = constraints.maxWidth >= 780
+                      ? 4
+                      : (constraints.maxWidth >= 460 ? 2 : 1);
+                  final tileWidth =
+                      (constraints.maxWidth - (12 * (cols - 1))) / cols;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      SizedBox(
+                        width: tileWidth,
+                        child: summaryTile('Project', '$projName ($projCode)'),
+                      ),
+                      SizedBox(
+                        width: tileWidth,
+                        child: summaryTile(
+                          'Application URL',
+                          _appUrl.trim().isNotEmpty ? _appUrl.trim() : 'Not set yet',
+                        ),
+                      ),
+                      SizedBox(
+                        width: tileWidth,
+                        child: summaryTile(
+                          'GitHub Repository',
+                          _githubUrl.trim().isNotEmpty
+                              ? _githubUrl.trim()
+                              : 'Not set yet',
+                        ),
+                      ),
+                      SizedBox(
+                        width: tileWidth,
+                        child: summaryTile(
+                          'Uploaded Documents',
+                          '${_documents.length} file${_documents.length == 1 ? '' : 's'}',
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 18),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final isWide = constraints.maxWidth >= 640;
+                  final priorityField = Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        (_documents[i]['name'] ??
-                                _documents[i]['original_name'] ??
-                                _documents[i]['file_name'] ??
-                                'Document')
-                            .toString(),
-                        style: TextStyle(fontWeight: FontWeight.w600, color: primaryInk),
+                        'Request Priority',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: primaryInk,
+                        ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 6),
+                      DropdownButtonFormField<String>(
+                        initialValue: _testingPriority,
+                        decoration: InputDecoration(
+                          filled: true,
+                          fillColor: isDark ? AppColors.darkSurface : Colors.white,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(color: border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(color: border),
+                          ),
+                        ),
+                        items: const ['Critical', 'High', 'Medium', 'Low']
+                            .map(
+                              (p) => DropdownMenuItem<String>(
+                                value: p,
+                                child: Text(p),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: _testingSubmitting
+                            ? null
+                            : (val) {
+                                if (val != null) {
+                                  setState(() => _testingPriority = val);
+                                }
+                              },
+                      ),
+                    ],
+                  );
+
+                  final notesField = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        [
-                          if ((_documents[i]['file_type'] ?? '').toString().isNotEmpty)
-                            _documents[i]['file_type'].toString(),
-                          if ((_documents[i]['file_size'] ?? '').toString().isNotEmpty)
-                            _documents[i]['file_size'].toString(),
-                          if ((_documents[i]['uploaded_by'] ?? '').toString().isNotEmpty)
-                            'By ${_documents[i]['uploaded_by']}',
-                        ].join(' • '),
-                        style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                        'Testing Notes / Build Details for QA Lead',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: primaryInk,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: _testingNotesCtrl,
+                        enabled: !_testingSubmitting,
+                        maxLength: 1000,
+                        decoration: InputDecoration(
+                          counterText: '',
+                          hintText:
+                              'e.g. Build v1.0 deployed on staging, credentials & test scope in Documents...',
+                          filled: true,
+                          fillColor: isDark ? AppColors.darkSurface : Colors.white,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(color: border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(color: border),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+
+                  if (isWide) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(width: 190, child: priorityField),
+                        const SizedBox(width: 14),
+                        Expanded(child: notesField),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      priorityField,
+                      const SizedBox(height: 12),
+                      notesField,
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text(
+                    'Submitting sends this project testing request directly to the QA Lead\'s Approvals & Requests module.',
+                    style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed:
+                        (_testingSubmitting || latestPending) ? null : _submitTestingRequest,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: _testingSubmitting
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.send_outlined, size: 16),
+                    label: Text(
+                      _testingSubmitting
+                          ? 'Sending Request...'
+                          : latestPending
+                              ? 'Request Pending QA Lead Approval'
+                              : 'Raise Request for Testing',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 22),
+
+        // Testing Request History
+        Text(
+          'Testing Request History (${_testingRequests.length})',
+          style: TextStyle(
+            fontSize: 15.5,
+            fontWeight: FontWeight.w800,
+            color: primaryInk,
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (_testingRequests.isEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: border),
+            ),
+            child: Column(
+              children: [
+                const Icon(Icons.send_outlined, size: 32, color: AppColors.textMuted),
+                const SizedBox(height: 8),
+                Text(
+                  'No request to start testing has been raised for this project yet.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: primaryInk,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          for (var i = 0; i < _testingRequests.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            Builder(
+              builder: (_) {
+                final req = _testingRequests[i];
+                final status = (req['status'] ?? 'Pending').toString();
+                final priority = (req['priority'] ?? 'Medium').toString();
+                final reqCode = (req['req_code'] ?? 'REQ').toString();
+                final requestedBy = (req['requested_by'] ?? '—').toString();
+                final reviewedBy = (req['reviewed_by'] ?? '').toString().trim();
+                final details = (req['details'] ?? '').toString().trim();
+                return Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: subSurface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: softBlue,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              reqCode,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          StatusBadge(
+                            label: priority,
+                            tone: priority.toLowerCase() == 'critical' ||
+                                    priority.toLowerCase() == 'high'
+                                ? BadgeTone.danger
+                                : BadgeTone.primary,
+                          ),
+                          const Spacer(),
+                          StatusBadge(
+                            label: status,
+                            tone: _testingStatusTone(status),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        details.isNotEmpty ? details : '—',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: primaryInk,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 16,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            'Requested by: $requestedBy',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          Text(
+                            'Reviewed by: ${reviewedBy.isNotEmpty ? reviewedBy : 'Awaiting QA Lead'}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          Text(
+                            'Submitted: ${_formatDate(req['created_at'])}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ),
-                if (_documents[i]['is_locked'] == true)
-                  const StatusBadge(label: 'Locked', tone: BadgeTone.warning),
-                if (canEdit && !_documentsLocked && _documents[i]['is_locked'] != true)
-                  IconButton(
-                    tooltip: 'Delete Document',
-                    icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.danger),
-                    onPressed: () => _deleteDocument(_documents[i]),
-                  ),
-              ],
+                );
+              },
             ),
           ],
       ],
