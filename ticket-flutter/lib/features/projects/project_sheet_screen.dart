@@ -269,20 +269,86 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       } catch (_) {}
 
       if (!mounted) return;
+      final normalized = _normalizeSheetsWithMinRows(sheetList);
       setState(() {
         _project = proj;
-        _sheets = sheetList;
+        _sheets = normalized.sheets;
         _projectTickets = ticketList;
         if (_activeSheetIdx >= _sheets.length) _activeSheetIdx = 0;
         _syncFormulaBar();
         _error = null;
       });
+      if (normalized.paddedActive &&
+          _canEdit(ref.read(authProvider).role ?? '')) {
+        _saveActiveSheet();
+      }
     } catch (err) {
       if (!mounted) return;
       setState(() => _error = DioClient.parseError(err).message);
     } finally {
       if (mounted && !silent) setState(() => _loading = false);
     }
+  }
+
+  Map<String, dynamic> _buildEmptyRow(
+    int index,
+    List<Map<String, dynamic>> cols, {
+    int? baseTs,
+  }) {
+    final ts = baseTs ?? DateTime.now().millisecondsSinceEpoch;
+    final row = <String, dynamic>{'id': 'row_${ts}_$index'};
+    for (final col in cols) {
+      final cid = (col['id'] ?? '').toString();
+      final type = (col['type'] ?? '').toString();
+      row[cid] = (type == 'priority' || type == 'severity')
+          ? 'Medium'
+          : type == 'status'
+              ? '—'
+              : '';
+    }
+    return row;
+  }
+
+  ({List<Map<String, dynamic>> sheets, bool paddedActive})
+      _normalizeSheetsWithMinRows(
+    List<Map<String, dynamic>> rawSheets, {
+    int minRows = 30,
+  }) {
+    final baseTs = DateTime.now().millisecondsSinceEpoch;
+    var paddedActive = false;
+    final out = <Map<String, dynamic>>[];
+
+    for (var sIdx = 0; sIdx < rawSheets.length; sIdx++) {
+      final sheet = Map<String, dynamic>.from(rawSheets[sIdx]);
+      final rawCols = ((sheet['columns'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => e.cast<String, dynamic>())
+          .toList();
+      final cols = rawCols.isNotEmpty
+          ? rawCols
+          : standardTestCaseColumns
+              .map((c) => Map<String, dynamic>.from(c))
+              .toList();
+      final rows = ((sheet['rows'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e.cast<String, dynamic>()))
+          .toList();
+
+      if (rows.length < minRows || rawCols.isEmpty) {
+        if (sIdx == _activeSheetIdx || (sIdx == 0 && _activeSheetIdx >= rawSheets.length)) {
+          paddedActive = true;
+        }
+        final needed = minRows - rows.length;
+        for (var i = 0; i < needed; i++) {
+          rows.add(_buildEmptyRow(rows.length, cols, baseTs: baseTs + sIdx * 1000));
+        }
+      }
+
+      sheet['columns'] = cols;
+      sheet['rows'] = rows;
+      out.add(sheet);
+    }
+    return (sheets: out, paddedActive: paddedActive);
   }
 
   void _pushUndoSnapshot() {
@@ -1288,11 +1354,17 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                         Navigator.of(ctx).pop();
                         try {
                           final dio = ref.read(dioClientProvider).dio;
+                          final cols = standardTestCaseColumns;
+                          final initialRows = List.generate(
+                            30,
+                            (i) => _buildEmptyRow(i, cols),
+                          );
                           await dio.post(
                             '/admin/projects/${widget.projectId}/sheets',
                             data: {
                               'sheet_name': name,
-                              'columns': standardTestCaseColumns,
+                              'columns': cols,
+                              'rows': initialRows,
                             },
                           );
                           await _fetchAll();
@@ -2199,6 +2271,125 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                 ),
               ),
 
+              // Above-Grid Cell / Row / Column / Revision Quick Action Bar
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                decoration: BoxDecoration(
+                  color: canvas,
+                  border: Border(bottom: BorderSide(color: border)),
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      StatusBadge(
+                        label: 'Cell $_selectedCellRef',
+                        tone: BadgeTone.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: surface,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: border),
+                        ),
+                        child: Text(
+                          '${rows.length} Rows × ${cols.length} Cols',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: primaryInk,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      if (canEdit) ...[
+                        OutlinedButton.icon(
+                          onPressed: () => _addRows(1, insertAt: _selectedRow + 1),
+                          icon: const Icon(Icons.add, size: 15),
+                          label: const Text('Row Below'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: primaryInk,
+                            backgroundColor: surface,
+                            side: BorderSide(color: border),
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        OutlinedButton.icon(
+                          onPressed: () => _insertColumnAtDialog(_selectedCol + 1),
+                          icon: const Icon(Icons.view_column_outlined, size: 15),
+                          label: const Text('Column Right'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: primaryInk,
+                            backgroundColor: surface,
+                            side: BorderSide(color: border),
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            if (_selectedCol < cols.length && _selectedRow < rows.length) {
+                              _updateCellValue(
+                                _selectedRow,
+                                (cols[_selectedCol]['id'] ?? '').toString(),
+                                '',
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.backspace_outlined, size: 14),
+                          label: const Text('Clear Cell'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: primaryInk,
+                            backgroundColor: surface,
+                            side: BorderSide(color: border),
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            final cur = _revisionNumbers.isEmpty ? 0 : _revisionNumbers.last;
+                            _setRevisionCount(cur + 1);
+                            _jumpToRevisionColumn(cur + 1);
+                          },
+                          icon: const Icon(Icons.playlist_add, size: 15),
+                          label: Text('+ ${_ordinal((_revisionNumbers.isEmpty ? 0 : _revisionNumbers.last) + 1)} Revision'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.primary,
+                            backgroundColor: AppColors.primarySoft,
+                            side: const BorderSide(color: AppColors.primaryBorder),
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      ElevatedButton.icon(
+                        onPressed: () => _openRevisionManagerDialog(canEdit),
+                        icon: const Icon(Icons.history_edu_outlined, size: 15),
+                        label: Text('Revisions (${_revisionNumbers.length})'),
+                        style: ElevatedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
               // Frozen-Header & Frozen-Row-Number Excel Spreadsheet Grid
               Expanded(
                 child: _loading
@@ -2431,108 +2622,6 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                               ),
                             ],
                           ),
-              ),
-
-              // Below-Grid Cell / Row / Column / Revision Quick Bar
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: canvas,
-                  border: Border(top: BorderSide(color: border)),
-                ),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      StatusBadge(
-                        label: 'Cell $_selectedCellRef',
-                        tone: BadgeTone.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '${rows.length} Rows × ${cols.length} Cols',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      if (canEdit) ...[
-                        OutlinedButton.icon(
-                          onPressed: () => _addRows(1, insertAt: _selectedRow + 1),
-                          icon: const Icon(Icons.add, size: 15),
-                          label: const Text('Row Below'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: primaryInk,
-                            side: BorderSide(color: border),
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        OutlinedButton.icon(
-                          onPressed: () => _insertColumnAtDialog(_selectedCol + 1),
-                          icon: const Icon(Icons.view_column_outlined, size: 15),
-                          label: const Text('Column Right'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: primaryInk,
-                            side: BorderSide(color: border),
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            if (_selectedCol < cols.length) {
-                              _updateCellValue(
-                                _selectedRow,
-                                (cols[_selectedCol]['id'] ?? '').toString(),
-                                '',
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.backspace_outlined, size: 14),
-                          label: const Text('Clear Cell'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: primaryInk,
-                            side: BorderSide(color: border),
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            final cur = _revisionNumbers.isEmpty ? 0 : _revisionNumbers.last;
-                            _setRevisionCount(cur + 1);
-                            _jumpToRevisionColumn(cur + 1);
-                          },
-                          icon: const Icon(Icons.playlist_add, size: 15),
-                          label: Text('+ ${_ordinal((_revisionNumbers.isEmpty ? 0 : _revisionNumbers.last) + 1)} Revision'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.primary,
-                            side: const BorderSide(color: AppColors.primaryBorder),
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      ElevatedButton.icon(
-                        onPressed: () => _openRevisionManagerDialog(canEdit),
-                        icon: const Icon(Icons.history_edu_outlined, size: 15),
-                        label: Text('Revisions (${_revisionNumbers.length})'),
-                        style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
 
               // Bottom Sheet Tabs Bar
