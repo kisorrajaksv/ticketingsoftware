@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Blue & Dark Navy Enterprise Design System aligned with `frontend-ui-design-system`.
 class AppColors {

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -549,8 +549,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                                     )
                                     .toList(),
                                 onChanged: (val) {
-                                  if (val != null)
+                                  if (val != null) {
                                     setDialogState(() => department = val);
+                                  }
                                 },
                               ),
                             ),
@@ -570,8 +571,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                                     )
                                     .toList(),
                                 onChanged: (val) {
-                                  if (val != null)
+                                  if (val != null) {
                                     setDialogState(() => role = val);
+                                  }
                                 },
                               ),
                             ),
