@@ -90,7 +90,6 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
   String? _error;
   bool _fullScreen = false;
   double _zoom = 1.0;
-  final int _addRowCount = 10;
   bool _showFindBar = false;
   String _findQuery = '';
 
@@ -110,6 +109,8 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
   final _formulaCtrl = TextEditingController();
   final _inlineCtrl = TextEditingController();
   final _findCtrl = TextEditingController();
+  final _rowsToAddCtrl = TextEditingController(text: '100');
+  final _bottomRowsCtrl = TextEditingController(text: '100');
   final _gridFocus = FocusNode();
 
   // Synchronized scroll controllers for frozen header + frozen row numbers
@@ -177,6 +178,8 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     _formulaCtrl.dispose();
     _inlineCtrl.dispose();
     _findCtrl.dispose();
+    _rowsToAddCtrl.dispose();
+    _bottomRowsCtrl.dispose();
     _gridFocus.dispose();
     _hHeaderScroll.dispose();
     _hBodyScroll.dispose();
@@ -312,7 +315,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
   ({List<Map<String, dynamic>> sheets, bool paddedActive})
       _normalizeSheetsWithMinRows(
     List<Map<String, dynamic>> rawSheets, {
-    int minRows = 30,
+    int minRows = 200,
   }) {
     final baseTs = DateTime.now().millisecondsSinceEpoch;
     var paddedActive = false;
@@ -405,6 +408,78 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     _saveActiveSheet();
   }
 
+  int _countFindMatches() {
+    if (_findQuery.isEmpty) return 0;
+    var count = 0;
+    final cols = _columns;
+    for (final r in _rows) {
+      for (final c in cols) {
+        final v = (r[c['id']] ?? '').toString().toLowerCase();
+        if (v.contains(_findQuery)) count++;
+      }
+    }
+    return count;
+  }
+
+  Future<void> _renameSheetTabDialog(int idx) async {
+    if (idx < 0 || idx >= _sheets.length) return;
+    final ctrl = TextEditingController(
+      text: (_sheets[idx]['sheet_name'] ?? '').toString(),
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Rename Sheet Tab',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: ctrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(labelText: 'Sheet Name'),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      onPressed: () {
+                        final name = ctrl.text.trim();
+                        if (name.isEmpty) return;
+                        setState(() {
+                          _sheets[idx] = {..._sheets[idx], 'sheet_name': name};
+                        });
+                        Navigator.of(ctx).pop();
+                        _activeSheetIdx = idx;
+                        _saveActiveSheet();
+                      },
+                      child: const Text('Save'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _syncFormulaBar() {
     final cols = _columns;
     final rows = _rows;
@@ -441,6 +516,48 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
     if (_editingRow != null) return KeyEventResult.ignored;
 
     final key = event.logicalKey;
+    final isCtrl = HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
+
+    if (isCtrl) {
+      if (key == LogicalKeyboardKey.keyZ && canEdit) {
+        _undo();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyY && canEdit) {
+        _redo();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyC) {
+        _copySelectedCell();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyX && canEdit) {
+        _cutSelectedCell();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyV && canEdit) {
+        _pasteToSelectedCell();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyB && canEdit) {
+        _toggleFormatFlag('bold');
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyI && canEdit) {
+        _toggleFormatFlag('italic');
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyU && canEdit) {
+        _toggleFormatFlag('underline');
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyF) {
+        setState(() => _showFindBar = !_showFindBar);
+        return KeyEventResult.handled;
+      }
+    }
+
     if (key == LogicalKeyboardKey.arrowDown) {
       _selectCell(_selectedRow + 1, _selectedCol);
       return KeyEventResult.handled;
@@ -543,6 +660,41 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Copied cell $_selectedCellRef.'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 1),
+        ),
+      );
+    }
+  }
+
+  Future<void> _cutSelectedCell() async {
+    if (_selectedRow >= _rows.length || _selectedCol >= _columns.length) return;
+    final colId = (_columns[_selectedCol]['id'] ?? '').toString();
+    final val = (_rows[_selectedRow][colId] ?? '').toString();
+    await Clipboard.setData(ClipboardData(text: val));
+    _formulaCtrl.clear();
+    _updateCellValue(_selectedRow, colId, '');
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Cut cell $_selectedCellRef.'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 1),
+        ),
+      );
+    }
+  }
+
+  void _addRowsFromInput(String raw, {int? insertAt}) {
+    final parsed = int.tryParse(raw.trim());
+    final count = (parsed ?? 100).clamp(1, 1000);
+    _rowsToAddCtrl.text = '$count';
+    _bottomRowsCtrl.text = '$count';
+    _addRows(count, insertAt: insertAt);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Added $count row(s). Total: ${_rows.length} rows.'),
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 1),
         ),
@@ -1011,6 +1163,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       items.addAll([
         const PopupMenuItem(value: 'copy', height: 34, child: Text('Copy Cell', style: TextStyle(fontSize: 12.5))),
         if (canEdit) ...const [
+          PopupMenuItem(value: 'cut', height: 34, child: Text('Cut Cell', style: TextStyle(fontSize: 12.5))),
           PopupMenuItem(value: 'paste', height: 34, child: Text('Paste Cell', style: TextStyle(fontSize: 12.5))),
           PopupMenuItem(value: 'clear', height: 34, child: Text('Clear Cell', style: TextStyle(fontSize: 12.5))),
           PopupMenuDivider(height: 6),
@@ -1065,6 +1218,8 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
         await _insertColumnAtDialog(c + 1);
       case 'copy':
         await _copySelectedCell();
+      case 'cut':
+        await _cutSelectedCell();
       case 'paste':
         await _pasteToSelectedCell();
       case 'clear':
@@ -1356,7 +1511,7 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                           final dio = ref.read(dioClientProvider).dio;
                           final cols = standardTestCaseColumns;
                           final initialRows = List.generate(
-                            30,
+                            200,
                             (i) => _buildEmptyRow(i, cols),
                           );
                           await dio.post(
@@ -1734,120 +1889,63 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                               const SizedBox(width: 8),
                               StatusBadge(label: projCode, tone: BadgeTone.primary),
                               const SizedBox(width: 8),
-                              Icon(
-                                _saving ? Icons.sync : Icons.cloud_done_outlined,
-                                size: 14,
-                                color: _saving ? AppColors.primary : AppColors.success,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                _saving ? 'Saving...' : 'Saved to Drive',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: _saving ? AppColors.primary : AppColors.success,
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _saving
+                                      ? AppColors.primarySoft
+                                      : const Color(0xFFECFDF5),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: _saving
+                                        ? AppColors.primaryBorder
+                                        : const Color(0xFFA7F3D0),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      _saving
+                                          ? Icons.sync
+                                          : Icons.cloud_done_outlined,
+                                      size: 13,
+                                      color: _saving
+                                          ? AppColors.primary
+                                          : AppColors.success,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      _saving ? 'Saving...' : 'Synced',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: _saving
+                                            ? AppColors.primary
+                                            : AppColors.success,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              _MenuLabel(
-                                'File',
-                                items: const [('export', 'Export CSV'), ('refresh', 'Reload Sheet')],
-                                onSelect: (v) {
-                                  if (v == 'export') _exportCsvDialog();
-                                  if (v == 'refresh') _fetchAll();
-                                },
-                              ),
-                              _MenuLabel(
-                                'Edit',
-                                items: const [
-                                  ('undo', 'Undo'),
-                                  ('redo', 'Redo'),
-                                  ('copy', 'Copy Cell'),
-                                  ('paste', 'Paste Cell'),
-                                  ('find', 'Find in Sheet'),
-                                ],
-                                onSelect: (v) {
-                                  if (v == 'undo') _undo();
-                                  if (v == 'redo') _redo();
-                                  if (v == 'copy') _copySelectedCell();
-                                  if (v == 'paste') _pasteToSelectedCell();
-                                  if (v == 'find') setState(() => _showFindBar = !_showFindBar);
-                                },
-                              ),
-                              _MenuLabel(
-                                'View',
-                                items: const [('full', 'Toggle Full Screen'), ('mod', 'Module Index')],
-                                onSelect: (v) {
-                                  if (v == 'full') setState(() => _fullScreen = !_fullScreen);
-                                  if (v == 'mod') _openModuleIndexDialog();
-                                },
-                              ),
-                              if (canEdit)
-                                _MenuLabel(
-                                  'Insert',
-                                  items: const [
-                                    ('above', 'Insert Row Above'),
-                                    ('below', 'Insert Row Below'),
-                                    ('r10', 'Append 10 Rows'),
-                                    ('col_left', 'Insert Column Left'),
-                                    ('col_right', 'Insert Column Right'),
-                                    ('rev', 'Add Next Revision'),
-                                    ('tab', 'New Sheet Tab'),
-                                  ],
-                                  onSelect: (v) {
-                                    if (v == 'above') _addRows(1, insertAt: _selectedRow);
-                                    if (v == 'below') _addRows(1, insertAt: _selectedRow + 1);
-                                    if (v == 'r10') _addRows(10);
-                                    if (v == 'col_left') _insertColumnAtDialog(_selectedCol);
-                                    if (v == 'col_right') _insertColumnAtDialog(_selectedCol + 1);
-                                    if (v == 'rev') {
-                                      final cur = _revisionNumbers.isEmpty ? 0 : _revisionNumbers.last;
-                                      _setRevisionCount(cur + 1);
-                                    }
-                                    if (v == 'tab') _createSheetTabDialog();
-                                  },
-                                ),
-                              if (canEdit)
-                                _MenuLabel(
-                                  'Format',
-                                  items: const [
-                                    ('bold', 'Bold'),
-                                    ('italic', 'Italic'),
-                                    ('clear', 'Clear Formatting'),
-                                    ('std', 'Apply 21-Col Test Format'),
-                                  ],
-                                  onSelect: (v) {
-                                    if (v == 'bold') _toggleFormatFlag('bold');
-                                    if (v == 'italic') _toggleFormatFlag('italic');
-                                    if (v == 'clear') _clearSelectedFormatting();
-                                    if (v == 'std') _applyStandardFormat();
-                                  },
-                                ),
-                              if (canEdit)
-                                _MenuLabel(
-                                  'Data',
-                                  items: const [
-                                    ('az', 'Sort Column A → Z'),
-                                    ('za', 'Sort Column Z → A'),
-                                    ('revs', 'Manage Revisions (N)'),
-                                  ],
-                                  onSelect: (v) {
-                                    if (v == 'az') _sortBySelectedColumn(ascending: true);
-                                    if (v == 'za') _sortBySelectedColumn(ascending: false);
-                                    if (v == 'revs') _openRevisionManagerDialog(canEdit);
-                                  },
-                                ),
-                            ],
+                          Text(
+                            (_activeSheet?['sheet_name'] ?? 'Test Execution Sheet')
+                                .toString(),
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
                         ],
                       ),
                       const SizedBox(width: 18),
-                      const StatusBadge(label: '• Live Sync', tone: BadgeTone.success),
-                      const SizedBox(width: 8),
                       StatusBadge(label: '• Pass: $passPct%', tone: BadgeTone.success),
                       const SizedBox(width: 8),
                       StatusBadge(label: '• Issues: $issuesCount', tone: BadgeTone.danger),
@@ -1948,6 +2046,36 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                               child: Text(
                                 '${(_zoom * 100).round()}%',
                                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          PopupMenuButton<String>(
+                            tooltip: 'Font Family',
+                            initialValue: (activeFmt['fontFamily'] ?? 'Arial').toString(),
+                            onSelected: (f) => _updateSelectedFormatting({'fontFamily': f}),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(value: 'Arial', child: Text('Arial')),
+                              PopupMenuItem(value: 'Roboto', child: Text('Roboto')),
+                              PopupMenuItem(value: 'Courier New', child: Text('Courier New')),
+                              PopupMenuItem(value: 'Georgia', child: Text('Georgia')),
+                            ],
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(7),
+                                border: Border.all(color: border),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    (activeFmt['fontFamily'] ?? 'Arial').toString(),
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const Icon(Icons.arrow_drop_down, size: 15),
+                                ],
                               ),
                             ),
                           ),
@@ -2083,18 +2211,47 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                             onTap: () => _updateSelectedFormatting({'align': 'right'}),
                           ),
                           _ToolIconBtn(
+                            tooltip: 'Align Top',
+                            icon: Icons.vertical_align_top,
+                            active: activeFmt['verticalAlign'] == 'top',
+                            onTap: () => _updateSelectedFormatting({'verticalAlign': 'top'}),
+                          ),
+                          _ToolIconBtn(
+                            tooltip: 'Align Middle',
+                            icon: Icons.vertical_align_center,
+                            active: (activeFmt['verticalAlign'] ?? 'middle') == 'middle',
+                            onTap: () => _updateSelectedFormatting({'verticalAlign': 'middle'}),
+                          ),
+                          _ToolIconBtn(
+                            tooltip: 'Align Bottom',
+                            icon: Icons.vertical_align_bottom,
+                            active: activeFmt['verticalAlign'] == 'bottom',
+                            onTap: () => _updateSelectedFormatting({'verticalAlign': 'bottom'}),
+                          ),
+                          _ToolIconBtn(
+                            tooltip: 'Wrap Text',
+                            icon: Icons.wrap_text,
+                            active: activeFmt['wrap'] == true,
+                            onTap: () => _toggleFormatFlag('wrap'),
+                          ),
+                          _ToolIconBtn(
                             tooltip: 'Clear Formatting',
                             icon: Icons.format_clear,
                             onTap: _clearSelectedFormatting,
                           ),
                           _ToolDivider(border),
                           _ToolIconBtn(
-                            tooltip: 'Copy Cell',
+                            tooltip: 'Copy Cell (Ctrl+C)',
                             icon: Icons.copy_outlined,
                             onTap: _copySelectedCell,
                           ),
                           _ToolIconBtn(
-                            tooltip: 'Paste Cell',
+                            tooltip: 'Cut Cell (Ctrl+X)',
+                            icon: Icons.content_cut_outlined,
+                            onTap: _cutSelectedCell,
+                          ),
+                          _ToolIconBtn(
+                            tooltip: 'Paste Cell (Ctrl+V)',
                             icon: Icons.paste_outlined,
                             onTap: _pasteToSelectedCell,
                           ),
@@ -2104,13 +2261,67 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                             onTap: () => _sortBySelectedColumn(ascending: true),
                           ),
                           _ToolDivider(border),
-                          OutlinedButton.icon(
-                            onPressed: () => _addRows(_addRowCount),
-                            icon: const Icon(Icons.add, size: 15),
-                            label: Text('Row $_addRowCount'),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              side: BorderSide(color: border),
+                          Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: border),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                InkWell(
+                                  borderRadius: const BorderRadius.horizontal(
+                                    left: Radius.circular(7),
+                                  ),
+                                  onTap: () => _addRowsFromInput(_rowsToAddCtrl.text),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 6,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.add, size: 15),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          'Row',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: primaryInk,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Container(width: 1, height: 22, color: border),
+                                SizedBox(
+                                  width: 48,
+                                  child: TextField(
+                                    controller: _rowsToAddCtrl,
+                                    textAlign: TextAlign.center,
+                                    keyboardType: TextInputType.number,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: primaryInk,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      isDense: true,
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                      filled: false,
+                                      contentPadding: EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 6,
+                                      ),
+                                    ),
+                                    onSubmitted: (v) => _addRowsFromInput(v),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           const SizedBox(width: 6),
@@ -2193,6 +2404,13 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                           ),
                         ),
                       ),
+                      if (_findQuery.isNotEmpty) ...[
+                        StatusBadge(
+                          label: '${_countFindMatches()} matches',
+                          tone: BadgeTone.primary,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       IconButton(
                         icon: const Icon(Icons.close, size: 17),
                         onPressed: () => setState(() {
@@ -2624,6 +2842,126 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                           ),
               ),
 
+              // Google Sheets-Style "Add N more rows at bottom" Control
+              if (canEdit && !_loading && _error == null)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: canvas,
+                    border: Border(top: BorderSide(color: border)),
+                  ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        Text(
+                          'Add',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: primaryInk,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 68,
+                          child: TextField(
+                            controller: _bottomRowsCtrl,
+                            textAlign: TextAlign.center,
+                            keyboardType: TextInputType.number,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: primaryInk,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              filled: true,
+                              fillColor: surface,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 7,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(7),
+                                borderSide: BorderSide(color: border),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(7),
+                                borderSide: BorderSide(color: border),
+                              ),
+                            ),
+                            onSubmitted: (v) => _addRowsFromInput(v),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'more rows at bottom.',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        ElevatedButton.icon(
+                          onPressed: () => _addRowsFromInput(_bottomRowsCtrl.text),
+                          icon: const Icon(Icons.add, size: 15),
+                          label: ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: _bottomRowsCtrl,
+                            builder: (_, val, _) {
+                              final n = int.tryParse(val.text.trim()) ?? 100;
+                              return Text('Add $n rows');
+                            },
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        const Text(
+                          'Quick:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        for (final n in const [1, 5, 10, 50, 100]) ...[
+                          OutlinedButton(
+                            onPressed: () => _addRowsFromInput('$n'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: primaryInk,
+                              backgroundColor: surface,
+                              side: BorderSide(color: border),
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              textStyle: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            child: Text('+$n'),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+
               // Bottom Sheet Tabs Bar
               Container(
                 height: 44,
@@ -2650,6 +2988,8 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
                           return Center(
                             child: InkWell(
                               borderRadius: BorderRadius.circular(8),
+                              onDoubleTap: canEdit ? () => _renameSheetTabDialog(i) : null,
+                              onLongPress: canEdit ? () => _renameSheetTabDialog(i) : null,
                               onTap: () {
                                 setState(() {
                                   _activeSheetIdx = i;
@@ -2773,11 +3113,19 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
       if (fmt['strikethrough'] == true) TextDecoration.lineThrough,
     ]);
 
-    final align = switch (fmt['align']) {
-      'center' => Alignment.center,
-      'right' => Alignment.centerRight,
+    final align = switch ((fmt['align'] ?? 'left', fmt['verticalAlign'] ?? 'middle')) {
+      ('center', 'top') => Alignment.topCenter,
+      ('right', 'top') => Alignment.topRight,
+      (_, 'top') => Alignment.topLeft,
+      ('center', 'bottom') => Alignment.bottomCenter,
+      ('right', 'bottom') => Alignment.bottomRight,
+      (_, 'bottom') => Alignment.bottomLeft,
+      ('center', _) => Alignment.center,
+      ('right', _) => Alignment.centerRight,
       _ => Alignment.centerLeft,
     };
+    final isWrap = fmt['wrap'] == true;
+    final fontFamily = fmt['fontFamily']?.toString();
 
     if (canEdit &&
         (type == 'priority' ||
@@ -2904,56 +3252,16 @@ class _ProjectSheetScreenState extends ConsumerState<ProjectSheetScreen> {
           alignment: align,
           child: Text(
             value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            maxLines: isWrap ? 3 : 1,
+            overflow: isWrap ? TextOverflow.clip : TextOverflow.ellipsis,
             style: TextStyle(
+              fontFamily: fontFamily,
               fontSize: ((fmt['fontSize'] as num?)?.toDouble() ?? 12.5) * _zoom,
               fontWeight: fmt['bold'] == true ? FontWeight.w700 : FontWeight.w400,
               fontStyle: fmt['italic'] == true ? FontStyle.italic : FontStyle.normal,
               decoration: decoration,
               color: textColor,
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MenuLabel extends StatelessWidget {
-  const _MenuLabel(
-    this.label, {
-    required this.items,
-    required this.onSelect,
-  });
-
-  final String label;
-  final List<(String, String)> items;
-  final ValueChanged<String> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    return PopupMenuButton<String>(
-      onSelected: onSelect,
-      offset: const Offset(0, 26),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      itemBuilder: (_) => items
-          .map(
-            (e) => PopupMenuItem<String>(
-              value: e.$1,
-              height: 36,
-              child: Text(e.$2, style: const TextStyle(fontSize: 12.5)),
-            ),
-          )
-          .toList(),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        child: Text(
-          label,
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: AppColors.textSecondary,
           ),
         ),
       ),
