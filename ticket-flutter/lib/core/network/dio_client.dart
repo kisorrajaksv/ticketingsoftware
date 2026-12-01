@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 import '../config/app_config.dart';
 import '../storage/auth_storage.dart';
@@ -61,6 +62,9 @@ class DioClient {
             headers: const {'Content-Type': 'application/json'},
           ),
         ) {
+    if (kIsWeb) {
+      dio.httpClientAdapter = _WebHttpClientAdapter();
+    }
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
@@ -98,3 +102,43 @@ final dioClientProvider = Provider<DioClient>((ref) {
     onUnauthorized: () => ref.read(authProvider.notifier).logout(),
   );
 });
+
+/// Uses `package:http` on Web to avoid `dio_web_adapter` DDC `LegacyJavaScriptObject`
+/// cast errors on `XMLHttpRequest` `JSArrayBuffer` responses.
+class _WebHttpClientAdapter implements HttpClientAdapter {
+  final http.Client _client = http.Client();
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final req = http.Request(options.method, options.uri);
+    options.headers.forEach((k, v) {
+      if (v != null) req.headers[k] = v.toString();
+    });
+    if (requestStream != null) {
+      final chunks = await requestStream.toList();
+      req.bodyBytes = chunks.expand((x) => x).toList();
+    }
+    final streamed = await _client.send(req);
+    final bytes = await streamed.stream.toBytes();
+    final headers = <String, List<String>>{};
+    streamed.headers.forEach((k, v) {
+      headers[k.toLowerCase()] = [v];
+    });
+    return ResponseBody.fromBytes(
+      bytes,
+      streamed.statusCode,
+      headers: headers,
+      statusMessage: streamed.reasonPhrase,
+      isRedirect: streamed.isRedirect,
+    );
+  }
+
+  @override
+  void close({bool force = false}) {
+    _client.close();
+  }
+}
