@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/config/app_config.dart';
 import '../../core/network/dio_client.dart';
 import '../../core/storage/auth_storage.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/responsive_shell.dart';
 
 class AdminSettingsScreen extends ConsumerStatefulWidget {
@@ -13,35 +13,28 @@ class AdminSettingsScreen extends ConsumerStatefulWidget {
   final String currentPath;
 
   @override
-  ConsumerState<AdminSettingsScreen> createState() => _AdminSettingsScreenState();
+  ConsumerState<AdminSettingsScreen> createState() =>
+      _AdminSettingsScreenState();
 }
 
 class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
-  final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
-  final _bioCtrl = TextEditingController();
-
   final _currentPassCtrl = TextEditingController();
   final _newPassCtrl = TextEditingController();
   final _confirmPassCtrl = TextEditingController();
 
-  bool _savingProfile = false;
+  bool _resetExpanded = false;
   bool _savingPassword = false;
 
   @override
   void initState() {
     super.initState();
-    final session = ref.read(authProvider);
-    _nameCtrl.text = session.fullName ?? '';
-    _bioCtrl.text = session.bio ?? '';
     _loadProfile();
   }
 
   @override
   void dispose() {
-    _nameCtrl.dispose();
     _phoneCtrl.dispose();
-    _bioCtrl.dispose();
     _currentPassCtrl.dispose();
     _newPassCtrl.dispose();
     _confirmPassCtrl.dispose();
@@ -54,9 +47,9 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
       final res = await dio.get<Map<String, dynamic>>('/auth/me');
       final user = res.data;
       if (user == null || !mounted) return;
-      _nameCtrl.text = (user['full_name'] ?? _nameCtrl.text).toString();
-      _phoneCtrl.text = (user['phone'] ?? '').toString();
-      _bioCtrl.text = (user['bio'] ?? '').toString();
+      setState(() {
+        _phoneCtrl.text = (user['phone'] ?? '').toString();
+      });
     } catch (_) {}
   }
 
@@ -71,66 +64,49 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     );
   }
 
-  Future<void> _saveProfile() async {
-    final name = _nameCtrl.text.trim();
-    if (name.isEmpty) {
-      _showSnack('Full name cannot be empty.', isError: true);
-      return;
-    }
-
-    setState(() => _savingProfile = true);
-    try {
-      final dio = ref.read(dioClientProvider).dio;
-      final res = await dio.put<Map<String, dynamic>>(
-        '/auth/profile',
-        data: {
-          'full_name': name,
-          'phone': _phoneCtrl.text.trim(),
-          'bio': _bioCtrl.text.trim(),
-        },
-      );
-      final updatedUser = (res.data?['user'] as Map?)?.cast<String, dynamic>();
-      final token = ref.read(authProvider).token;
-      if (updatedUser != null && token != null) {
-        await ref.read(authProvider.notifier).setLoggedIn(token: token, user: updatedUser);
-      }
-      _showSnack('Profile updated successfully.');
-    } catch (err) {
-      _showSnack(DioClient.parseError(err).message, isError: true);
-    } finally {
-      if (mounted) setState(() => _savingProfile = false);
-    }
-  }
-
   Future<void> _changePassword() async {
     final currentPassword = _currentPassCtrl.text;
     final newPassword = _newPassCtrl.text;
     final confirmPassword = _confirmPassCtrl.text;
 
-    if (currentPassword.isEmpty || newPassword.isEmpty || confirmPassword.isEmpty) {
+    if (currentPassword.isEmpty ||
+        newPassword.isEmpty ||
+        confirmPassword.isEmpty) {
       _showSnack('All password fields are required.', isError: true);
       return;
     }
     if (newPassword.length < 8) {
-      _showSnack('New password must be at least 8 characters.', isError: true);
+      _showSnack(
+        'New password must be at least 8 characters.',
+        isError: true,
+      );
       return;
     }
     if (newPassword != confirmPassword) {
-      _showSnack('New password and confirm password do not match.', isError: true);
+      _showSnack(
+        'New password and confirm password do not match.',
+        isError: true,
+      );
       return;
     }
 
     setState(() => _savingPassword = true);
     try {
       final dio = ref.read(dioClientProvider).dio;
-      await dio.put('/auth/change-password', data: {
-        'current_password': currentPassword,
-        'new_password': newPassword,
-        'confirm_password': confirmPassword,
-      });
+      await dio.put(
+        '/auth/change-password',
+        data: {
+          'current_password': currentPassword,
+          'new_password': newPassword,
+          'confirm_password': confirmPassword,
+        },
+      );
       _currentPassCtrl.clear();
       _newPassCtrl.clear();
       _confirmPassCtrl.clear();
+      if (mounted) {
+        setState(() => _resetExpanded = false);
+      }
       _showSnack('Password updated successfully.');
     } catch (err) {
       _showSnack(DioClient.parseError(err).message, isError: true);
@@ -139,162 +115,306 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     }
   }
 
+  Future<void> _handleSignOut() async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Sign out',
+      message: 'Sign out of your Kanavu QA workspace account?',
+      confirmLabel: 'Sign out',
+      destructive: true,
+      icon: Icons.logout,
+    );
+    if (!confirmed) return;
+    await ref.read(authProvider.notifier).logout();
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(authProvider);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.darkSurface : AppColors.surface;
+    final border = isDark ? AppColors.darkBorder : AppColors.border;
+    final primaryInk = isDark ? Colors.white : AppColors.textPrimary;
+    final softBlue =
+        isDark ? AppColors.primary.withValues(alpha: 0.18) : AppColors.primarySoft;
+
+    final displayName = session.displayName;
+    final initial =
+        displayName.isNotEmpty ? displayName[0].toUpperCase() : 'U';
+    final email = session.email ?? '';
+    final roleLabel = session.role ?? 'Member';
+    final deptLabel = (session.department ?? '').trim().isNotEmpty
+        ? session.department!.trim()
+        : 'QA & Development';
+    final phoneLabel = _phoneCtrl.text.trim().isNotEmpty
+        ? _phoneCtrl.text.trim()
+        : 'Not set';
 
     return ResponsiveShell(
-      pageTitle: 'Application Settings',
+      pageTitle: 'Settings',
       currentPath: widget.currentPath,
       child: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.only(top: 12, bottom: 32),
         children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+          // Centered Avatar + Name + Email + Role Pill
+          Center(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _SectionCard(
-                  title: 'Profile Information',
-                  subtitle: '${session.email ?? ''} • ${session.role ?? 'Admin'}',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.darkSurfaceElevated : softBlue,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: border),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    initial,
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: isDark ? Colors.white : AppColors.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  displayName,
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: primaryInk,
+                  ),
+                ),
+                if (email.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    email,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: softBlue,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: AppColors.primary.withValues(alpha: 0.28),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      TextField(
-                        controller: _nameCtrl,
-                        decoration: const InputDecoration(labelText: 'Full Name'),
+                      const Icon(
+                        Icons.shield_outlined,
+                        size: 14,
+                        color: AppColors.primary,
                       ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _phoneCtrl,
-                        decoration: const InputDecoration(labelText: 'Phone Number'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _bioCtrl,
-                        maxLines: 3,
-                        decoration: const InputDecoration(labelText: 'Bio / Role Notes'),
-                      ),
-                      const SizedBox(height: 16),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: ElevatedButton(
-                          onPressed: _savingProfile ? null : _saveProfile,
-                          child: _savingProfile
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Text('Save Profile'),
+                      const SizedBox(width: 6),
+                      Text(
+                        roleLabel,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                _SectionCard(
-                  title: 'Workspace Appearance',
-                  subtitle: 'Choose Light, Dark, or follow your System theme automatically.',
-                  child: SegmentedButton<ThemeMode>(
-                    segments: const [
-                      ButtonSegment(
-                        value: ThemeMode.light,
-                        icon: Icon(Icons.wb_sunny_outlined, size: 17),
-                        label: Text('Light'),
-                      ),
-                      ButtonSegment(
-                        value: ThemeMode.dark,
-                        icon: Icon(Icons.dark_mode_outlined, size: 17),
-                        label: Text('Dark'),
-                      ),
-                      ButtonSegment(
-                        value: ThemeMode.system,
-                        icon: Icon(Icons.brightness_auto_outlined, size: 17),
-                        label: Text('System'),
-                      ),
-                    ],
-                    selected: {session.themeMode},
-                    onSelectionChanged: (selection) async {
-                      final mode = selection.first;
-                      await ref.read(authProvider.notifier).setThemeMode(mode);
-                      final themeStr = switch (mode) {
-                        ThemeMode.dark => 'dark',
-                        ThemeMode.light => 'light',
-                        ThemeMode.system => 'system',
-                      };
-                      try {
-                        await ref.read(dioClientProvider).dio.put(
-                          '/auth/theme',
-                          data: {'theme': themeStr},
-                        );
-                      } catch (_) {}
-                    },
-                  ),
-                ),
-                const SizedBox(height: 16),
-                _SectionCard(
-                  title: 'Change Password',
-                  subtitle: 'Update your account password.',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TextField(
-                        controller: _currentPassCtrl,
-                        obscureText: true,
-                        decoration: const InputDecoration(labelText: 'Current Password'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _newPassCtrl,
-                        obscureText: true,
-                        decoration: const InputDecoration(labelText: 'New Password'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _confirmPassCtrl,
-                        obscureText: true,
-                        decoration: const InputDecoration(labelText: 'Confirm New Password'),
-                      ),
-                      const SizedBox(height: 16),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: ElevatedButton(
-                          onPressed: _savingPassword ? null : _changePassword,
-                          child: _savingPassword
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Text('Update Password'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                _SectionCard(
-                  title: 'Backend Connection',
-                  subtitle: 'Configured at build/run time via --dart-define=API_BASE=...',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('REST API: ${AppConfig.restBaseUrl}',
-                          style: const TextStyle(fontSize: 13)),
-                      const SizedBox(height: 4),
-                      Text('Socket.IO: ${AppConfig.socketUrl}',
-                          style: const TextStyle(fontSize: 13)),
                     ],
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          // Grouped Role / Department / Phone Card (strictly aligned)
+          Container(
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: border),
+            ),
+            child: Column(
+              children: [
+                _InfoRow(
+                  icon: Icons.shield_outlined,
+                  label: 'Role',
+                  value: roleLabel,
+                  primaryInk: primaryInk,
+                ),
+                Divider(height: 1, color: border),
+                _InfoRow(
+                  icon: Icons.layers_outlined,
+                  label: 'Department',
+                  value: deptLabel,
+                  primaryInk: primaryInk,
+                ),
+                Divider(height: 1, color: border),
+                _InfoRow(
+                  icon: Icons.phone_outlined,
+                  label: 'Phone',
+                  value: phoneLabel,
+                  primaryInk: primaryInk,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Collapsible Reset Password Card
+          Container(
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => setState(() => _resetExpanded = !_resetExpanded),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 16,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.lock_reset_outlined,
+                          size: 20,
+                          color: AppColors.textSecondary,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Reset password',
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: primaryInk,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                'Update your account password',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          _resetExpanded
+                              ? Icons.keyboard_arrow_up
+                              : Icons.keyboard_arrow_down,
+                          size: 22,
+                          color: AppColors.textSecondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (_resetExpanded) ...[
+                  Divider(height: 1, color: border),
+                  Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: _currentPassCtrl,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Current Password',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _newPassCtrl,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                            labelText: 'New Password',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _confirmPassCtrl,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Confirm New Password',
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: ElevatedButton(
+                            onPressed: _savingPassword ? null : _changePassword,
+                            child: _savingPassword
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Text('Update Password'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 28),
+
+          // Centered Bottom Sign Out Button
+          Center(
+            child: OutlinedButton.icon(
+              onPressed: _handleSignOut,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.danger,
+                side: BorderSide(color: AppColors.danger.withValues(alpha: 0.45)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 12,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const Icon(Icons.logout, size: 18),
+              label: const Text(
+                'Sign out',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          const Center(
+            child: Text(
+              'Kanavu QA • Version 1.0.0',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.textMuted,
+              ),
             ),
           ),
         ],
@@ -303,44 +423,50 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   }
 }
 
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({
-    required this.title,
-    required this.subtitle,
-    required this.child,
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.primaryInk,
   });
 
-  final String title;
-  final String subtitle;
-  final Widget child;
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color primaryInk;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+      child: Row(
         children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: AppColors.textPrimary,
+          Icon(icon, size: 18, color: AppColors.textSecondary),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 110,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: AppColors.textSecondary,
+              ),
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: primaryInk,
+              ),
+            ),
           ),
-          const Divider(height: 22),
-          child,
         ],
       ),
     );

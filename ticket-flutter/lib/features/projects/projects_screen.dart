@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/network/dio_client.dart';
 import '../../core/network/socket_service.dart';
@@ -31,13 +32,22 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
     'Desktop App',
   ];
   static const _statusOptions = [
-    'Active',
     'In Progress',
-    'Planning',
-    'Not Started',
+    'Review',
+    'Revision',
+    'Done',
+    'Active',
     'Completed',
     'On Hold',
   ];
+  static const _defaultBoardColumns = [
+    'In Progress',
+    'Review',
+    'Revision',
+    'Done',
+  ];
+  static const _boardColsPrefKey = 'projects_board_columns';
+  static const _boardCollapsedPrefKey = 'projects_board_collapsed';
   static const _priorities = ['Critical', 'High', 'Medium', 'Low'];
 
   bool _loading = true;
@@ -50,11 +60,14 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
   String _typeFilter = 'All';
   String _statusFilter = 'All';
   String _sortBy = 'Last Updated';
-  bool _gridView = false;
+  bool _gridView = true;
+  List<String> _boardColumns = List<String>.from(_defaultBoardColumns);
+  Set<String> _collapsedColumns = {};
 
   @override
   void initState() {
     super.initState();
+    _loadBoardPrefs();
     _fetchAll();
     final socket = ref.read(socketServiceProvider);
     socket.connect(userId: ref.read(authProvider).userId);
@@ -69,6 +82,135 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
   void dispose() {
     _socketSub?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadBoardPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cols = prefs.getStringList(_boardColsPrefKey);
+      final collapsed = prefs.getStringList(_boardCollapsedPrefKey);
+      if (!mounted) return;
+      setState(() {
+        if (cols != null && cols.isNotEmpty) {
+          _boardColumns = cols;
+        }
+        if (collapsed != null) {
+          _collapsedColumns = collapsed.toSet();
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveBoardPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_boardColsPrefKey, _boardColumns);
+      await prefs.setStringList(_boardCollapsedPrefKey, _collapsedColumns.toList());
+    } catch (_) {}
+  }
+
+  Future<void> _moveProjectStatus(
+    Map<String, dynamic> project,
+    String targetStatus,
+  ) async {
+    final id = project['id'];
+    if (id == null) return;
+    final prevStatus = (project['status'] ?? 'In Progress').toString();
+    setState(() {
+      _projects = _projects
+          .map((p) => p['id'] == id ? {...p, 'status': targetStatus} : p)
+          .toList();
+    });
+    try {
+      final dio = ref.read(dioClientProvider).dio;
+      await dio.put('/admin/projects/$id', data: {'status': targetStatus});
+      _showSnack('Moved "${project['name'] ?? 'Project'}" to $targetStatus.');
+    } catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _projects = _projects
+            .map((p) => p['id'] == id ? {...p, 'status': prevStatus} : p)
+            .toList();
+      });
+      _showSnack(DioClient.parseError(err).message, isError: true);
+    }
+  }
+
+  void _moveBoardColumn(int fromIdx, int delta) {
+    final toIdx = fromIdx + delta;
+    if (toIdx < 0 || toIdx >= _boardColumns.length) return;
+    setState(() {
+      final col = _boardColumns.removeAt(fromIdx);
+      _boardColumns.insert(toIdx, col);
+    });
+    _saveBoardPrefs();
+  }
+
+  void _toggleCollapseColumn(String colName) {
+    setState(() {
+      if (_collapsedColumns.contains(colName)) {
+        _collapsedColumns.remove(colName);
+      } else {
+        _collapsedColumns.add(colName);
+      }
+    });
+    _saveBoardPrefs();
+  }
+
+  void _removeCustomColumn(String colName) {
+    if (_defaultBoardColumns.contains(colName)) return;
+    setState(() {
+      _boardColumns.remove(colName);
+      _collapsedColumns.remove(colName);
+    });
+    _saveBoardPrefs();
+  }
+
+  Future<void> _openAddStatusDialog() async {
+    final ctrl = TextEditingController();
+    String? errText;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Add Status Column'),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: 'Status Name',
+              hintText: 'e.g. QA Hold, Deployment',
+              errorText: errText,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final val = ctrl.text.trim();
+                if (val.isEmpty) {
+                  setDialogState(() => errText = 'Enter a status name.');
+                  return;
+                }
+                if (_boardColumns
+                    .any((c) => c.toLowerCase() == val.toLowerCase())) {
+                  setDialogState(() => errText = 'Status column already exists.');
+                  return;
+                }
+                setState(() => _boardColumns.add(val));
+                _saveBoardPrefs();
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Add Status'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
   }
 
   bool _canManageProjects(String? role) {
@@ -945,33 +1087,24 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
             else
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final showGrid = _gridView || constraints.maxWidth < 860;
-                  if (showGrid) {
-                    final cols = constraints.maxWidth >= 1040
-                        ? 3
-                        : constraints.maxWidth >= 640
-                            ? 2
-                            : 1;
-                    final cardWidth =
-                        (constraints.maxWidth - (12 * (cols - 1))) / cols;
-                    return Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: filtered.map((p) {
-                        return SizedBox(
-                          width: cardWidth,
-                          child: _ProjectCard(
-                            project: p,
-                            canManage: canCreate,
-                            statusTone: _statusTone((p['status'] ?? 'Active').toString()),
-                            onOpen: () => context.go(
-                              '${RoleRoutes.getRolePath('/projects', session.role)}/${p['id']}',
-                            ),
-                            onEdit: () => _openProjectDialog(existing: p),
-                            onDelete: () => _deleteProject(p),
-                          ),
-                        );
-                      }).toList(),
+                  final showBoard = _gridView;
+                  if (showBoard) {
+                    return _KanbanBoardView(
+                      projects: filtered,
+                      columns: _boardColumns,
+                      defaultColumns: _defaultBoardColumns,
+                      collapsedColumns: _collapsedColumns,
+                      canManage: canCreate,
+                      onOpen: (p) => context.go(
+                        '${RoleRoutes.getRolePath('/projects', session.role)}/${p['id']}',
+                      ),
+                      onMoveProject: _moveProjectStatus,
+                      onEdit: (p) => _openProjectDialog(existing: p),
+                      onDelete: _deleteProject,
+                      onMoveColumn: _moveBoardColumn,
+                      onToggleCollapse: _toggleCollapseColumn,
+                      onAddStatus: _openAddStatusDialog,
+                      onRemoveColumn: _removeCustomColumn,
                     );
                   }
 
@@ -1025,6 +1158,661 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                   );
                 },
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _KanbanBoardView extends StatelessWidget {
+  const _KanbanBoardView({
+    required this.projects,
+    required this.columns,
+    required this.defaultColumns,
+    required this.collapsedColumns,
+    required this.canManage,
+    required this.onOpen,
+    required this.onMoveProject,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onMoveColumn,
+    required this.onToggleCollapse,
+    required this.onAddStatus,
+    required this.onRemoveColumn,
+  });
+
+  final List<Map<String, dynamic>> projects;
+  final List<String> columns;
+  final List<String> defaultColumns;
+  final Set<String> collapsedColumns;
+  final bool canManage;
+  final void Function(Map<String, dynamic> project) onOpen;
+  final void Function(Map<String, dynamic> project, String targetStatus)
+      onMoveProject;
+  final void Function(Map<String, dynamic> project) onEdit;
+  final void Function(Map<String, dynamic> project) onDelete;
+  final void Function(int fromIdx, int delta) onMoveColumn;
+  final void Function(String colName) onToggleCollapse;
+  final VoidCallback onAddStatus;
+  final void Function(String colName) onRemoveColumn;
+
+  String _resolveColumnForStatus(String rawStatus) {
+    final s = rawStatus.trim().toLowerCase();
+    for (final col in columns) {
+      if (col.toLowerCase() == s) return col;
+    }
+    if (s == 'active' || s == 'in progress') {
+      return columns.firstWhere(
+        (c) => c.toLowerCase() == 'in progress',
+        orElse: () => columns.first,
+      );
+    }
+    if (s == 'in review' || s == 'review' || s == 'qa review' || s == 'testing') {
+      return columns.firstWhere(
+        (c) => c.toLowerCase() == 'review',
+        orElse: () => columns.first,
+      );
+    }
+    if (s == 'revision') {
+      return columns.firstWhere(
+        (c) => c.toLowerCase() == 'revision',
+        orElse: () => columns.first,
+      );
+    }
+    if (s == 'completed' || s == 'done' || s == 'closed') {
+      return columns.firstWhere(
+        (c) => c.toLowerCase() == 'done',
+        orElse: () => columns.last,
+      );
+    }
+    return columns.first;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colBg =
+        isDark ? AppColors.darkSurfaceElevated : const Color(0xFFF4F5F7);
+    final cardBg = isDark ? AppColors.darkSurface : Colors.white;
+    final border = isDark ? AppColors.darkBorder : AppColors.border;
+    final primaryInk = isDark ? Colors.white : AppColors.textPrimary;
+
+    final grouped = <String, List<Map<String, dynamic>>>{
+      for (final col in columns) col: <Map<String, dynamic>>[],
+    };
+    for (final p in projects) {
+      final col = _resolveColumnForStatus((p['status'] ?? 'In Progress').toString());
+      grouped[col]?.add(p);
+    }
+
+    Widget buildColumn(int colIdx) {
+      final colName = columns[colIdx];
+      final items = grouped[colName] ?? const <Map<String, dynamic>>[];
+      final isCollapsed = collapsedColumns.contains(colName);
+      final isDone = colName.toLowerCase() == 'done';
+      final isCustom = !defaultColumns.contains(colName);
+
+      return DragTarget<Map<String, dynamic>>(
+        onWillAcceptWithDetails: (details) =>
+            canManage &&
+            _resolveColumnForStatus((details.data['status'] ?? '').toString()) !=
+                colName,
+        onAcceptWithDetails: (details) => onMoveProject(details.data, colName),
+        builder: (context, candidateData, rejectedData) {
+          final isHovering = candidateData.isNotEmpty;
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: isHovering
+                  ? AppColors.primary.withValues(alpha: 0.08)
+                  : colBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isHovering
+                    ? AppColors.primary
+                    : border.withValues(alpha: 0.6),
+                width: isHovering ? 1.5 : 1,
+              ),
+            ),
+            child: isCollapsed
+                ? InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => onToggleCollapse(colName),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 10,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.unfold_more,
+                            size: 18,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(height: 8),
+                          RotatedBox(
+                            quarterTurns: 3,
+                            child: Text(
+                              '${colName.toUpperCase()} (${items.length})',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.5,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      colName.toUpperCase(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.5,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  if (isDone) ...[
+                                    const SizedBox(width: 4),
+                                    const Icon(
+                                      Icons.check,
+                                      size: 14,
+                                      color: AppColors.success,
+                                    ),
+                                  ],
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${items.length}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (colIdx > 0)
+                              IconButton(
+                                tooltip: 'Move Column Left',
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 24,
+                                  minHeight: 24,
+                                ),
+                                icon: const Icon(
+                                  Icons.chevron_left,
+                                  size: 16,
+                                  color: AppColors.textSecondary,
+                                ),
+                                onPressed: () => onMoveColumn(colIdx, -1),
+                              ),
+                            if (colIdx < columns.length - 1)
+                              IconButton(
+                                tooltip: 'Move Column Right',
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 24,
+                                  minHeight: 24,
+                                ),
+                                icon: const Icon(
+                                  Icons.chevron_right,
+                                  size: 16,
+                                  color: AppColors.textSecondary,
+                                ),
+                                onPressed: () => onMoveColumn(colIdx, 1),
+                              ),
+                            IconButton(
+                              tooltip: 'Collapse Column',
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 24,
+                                minHeight: 24,
+                              ),
+                              icon: const Icon(
+                                Icons.unfold_less,
+                                size: 15,
+                                color: AppColors.textSecondary,
+                              ),
+                              onPressed: () => onToggleCollapse(colName),
+                            ),
+                            if (isCustom && items.isEmpty)
+                              IconButton(
+                                tooltip: 'Remove Status Column',
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 24,
+                                  minHeight: 24,
+                                ),
+                                icon: const Icon(
+                                  Icons.close,
+                                  size: 14,
+                                  color: AppColors.danger,
+                                ),
+                                onPressed: () => onRemoveColumn(colName),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      if (items.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 22),
+                          child: Center(
+                            child: Text(
+                              'No projects',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textMuted.withValues(alpha: 0.8),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        for (var i = 0; i < items.length; i++) ...[
+                          if (i > 0) const SizedBox(height: 8),
+                          _buildCardWidget(
+                            items[i],
+                            colIdx,
+                            cardBg,
+                            border,
+                            primaryInk,
+                          ),
+                        ],
+                    ],
+                  ),
+          );
+        },
+      );
+    }
+
+    final addStatusBtn = InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onAddStatus,
+      child: Container(
+        width: 140,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        decoration: BoxDecoration(
+          color: colBg.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: border),
+        ),
+        child: const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.add, size: 20, color: AppColors.primary),
+            SizedBox(height: 4),
+            Text(
+              'Add Status',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final expandedCount =
+            columns.where((c) => !collapsedColumns.contains(c)).length;
+        if (constraints.maxWidth >= 980 && columns.length <= 4 && expandedCount > 0) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < columns.length; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                collapsedColumns.contains(columns[i])
+                    ? SizedBox(width: 52, child: buildColumn(i))
+                    : Expanded(child: buildColumn(i)),
+              ],
+              const SizedBox(width: 12),
+              addStatusBtn,
+            ],
+          );
+        }
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < columns.length; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                SizedBox(
+                  width: collapsedColumns.contains(columns[i]) ? 52 : 275,
+                  child: buildColumn(i),
+                ),
+              ],
+              const SizedBox(width: 12),
+              addStatusBtn,
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildCardWidget(
+    Map<String, dynamic> project,
+    int colIdx,
+    Color cardBg,
+    Color border,
+    Color primaryInk,
+  ) {
+    final prevCol = colIdx > 0 ? columns[colIdx - 1] : null;
+    final nextCol = colIdx < columns.length - 1 ? columns[colIdx + 1] : null;
+
+    final card = _KanbanProjectCard(
+      project: project,
+      cardBg: cardBg,
+      border: border,
+      primaryInk: primaryInk,
+      canManage: canManage,
+      prevStatusLabel: prevCol,
+      nextStatusLabel: nextCol,
+      onOpen: () => onOpen(project),
+      onMoveLeft:
+          prevCol != null ? () => onMoveProject(project, prevCol) : null,
+      onMoveRight:
+          nextCol != null ? () => onMoveProject(project, nextCol) : null,
+      onEdit: () => onEdit(project),
+      onDelete: () => onDelete(project),
+    );
+
+    if (!canManage) return card;
+    return Draggable<Map<String, dynamic>>(
+      data: project,
+      feedback: Material(
+        color: Colors.transparent,
+        child: SizedBox(width: 260, child: Opacity(opacity: 0.9, child: card)),
+      ),
+      childWhenDragging: Opacity(opacity: 0.4, child: card),
+      child: card,
+    );
+  }
+}
+
+class _KanbanProjectCard extends StatelessWidget {
+  const _KanbanProjectCard({
+    required this.project,
+    required this.cardBg,
+    required this.border,
+    required this.primaryInk,
+    required this.canManage,
+    required this.prevStatusLabel,
+    required this.nextStatusLabel,
+    required this.onOpen,
+    required this.onMoveLeft,
+    required this.onMoveRight,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Map<String, dynamic> project;
+  final Color cardBg;
+  final Color border;
+  final Color primaryInk;
+  final bool canManage;
+  final String? prevStatusLabel;
+  final String? nextStatusLabel;
+  final VoidCallback onOpen;
+  final VoidCallback? onMoveLeft;
+  final VoidCallback? onMoveRight;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (project['name'] ?? 'Untitled Project').toString();
+    final code = (project['project_code'] ?? 'PRJ').toString();
+    final dept = (project['department'] ?? 'Website').toString().toUpperCase();
+    final lead = (project['lead_name'] ?? 'Unassigned').toString().trim();
+    final priority = (project['priority'] ?? 'Medium').toString().toLowerCase();
+    final tcCount = (project['test_cases'] as num?)?.toInt() ?? 0;
+    final tkCount = (project['tickets_count'] as num?)?.toInt() ?? 0;
+
+    final deptColor = switch (dept) {
+      'MOBILE APP' => const Color(0xFF7C3AED),
+      'WEB AND MOBILE' => const Color(0xFF0284C7),
+      'DESKTOP APP' => const Color(0xFFD97706),
+      _ => AppColors.success,
+    };
+
+    final (IconData prioIcon, Color prioColor) = switch (priority) {
+      'critical' || 'high' => (Icons.keyboard_double_arrow_up, AppColors.danger),
+      'low' => (Icons.keyboard_arrow_down, AppColors.primary),
+      _ => (Icons.drag_handle, AppColors.warning),
+    };
+
+    final initials = lead.isNotEmpty
+        ? lead
+            .split(RegExp(r'\s+'))
+            .where((s) => s.isNotEmpty)
+            .take(2)
+            .map((s) => s[0].toUpperCase())
+            .join()
+        : 'U';
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onOpen,
+      child: Container(
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: border),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.03),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: primaryInk,
+                      height: 1.3,
+                    ),
+                  ),
+                ),
+                if (canManage)
+                  PopupMenuButton<String>(
+                    padding: EdgeInsets.zero,
+                    iconSize: 17,
+                    icon: const Icon(
+                      Icons.more_horiz,
+                      size: 17,
+                      color: AppColors.textSecondary,
+                    ),
+                    onSelected: (v) {
+                      if (v == 'left') onMoveLeft?.call();
+                      if (v == 'right') onMoveRight?.call();
+                      if (v == 'edit') onEdit();
+                      if (v == 'delete') onDelete();
+                    },
+                    itemBuilder: (_) => [
+                      if (onMoveLeft != null)
+                        PopupMenuItem(
+                          value: 'left',
+                          child: Row(
+                            children: [
+                              const Icon(Icons.arrow_back, size: 16),
+                              const SizedBox(width: 8),
+                              Text('Move to $prevStatusLabel'),
+                            ],
+                          ),
+                        ),
+                      if (onMoveRight != null)
+                        PopupMenuItem(
+                          value: 'right',
+                          child: Row(
+                            children: [
+                              const Icon(Icons.arrow_forward, size: 16),
+                              const SizedBox(width: 8),
+                              Text('Move to $nextStatusLabel'),
+                            ],
+                          ),
+                        ),
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Row(
+                          children: [
+                            Icon(Icons.edit_outlined, size: 16),
+                            SizedBox(width: 8),
+                            Text('Edit Project'),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete_outline, size: 16, color: AppColors.danger),
+                            SizedBox(width: 8),
+                            Text('Delete', style: TextStyle(color: AppColors.danger)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: deptColor,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                dept,
+                style: const TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.4,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: AppColors.success,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: const Icon(
+                    Icons.bookmark,
+                    size: 11,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    code,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+                Text(
+                  '$tcCount',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 3),
+                const Icon(
+                  Icons.description_outlined,
+                  size: 13,
+                  color: AppColors.textSecondary,
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  '$tkCount',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                const Icon(
+                  Icons.bug_report_outlined,
+                  size: 13,
+                  color: AppColors.textSecondary,
+                ),
+                const SizedBox(width: 6),
+                Icon(prioIcon, size: 15, color: prioColor),
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: lead,
+                  child: CircleAvatar(
+                    radius: 11,
+                    backgroundColor: AppColors.primarySoft,
+                    child: Text(
+                      initials,
+                      style: const TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -1110,16 +1898,16 @@ class _ProjectsHeaderBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _ViewSegBtn(
+                  active: gridView,
+                  icon: Icons.view_kanban_outlined,
+                  label: 'Board',
+                  onTap: () => onToggleView(true),
+                ),
+                _ViewSegBtn(
                   active: !gridView,
                   icon: Icons.table_rows_outlined,
                   label: 'Table List',
                   onTap: () => onToggleView(false),
-                ),
-                _ViewSegBtn(
-                  active: gridView,
-                  icon: Icons.grid_view_outlined,
-                  label: 'Cards Grid',
-                  onTap: () => onToggleView(true),
                 ),
               ],
             ),
@@ -1225,151 +2013,6 @@ class _FilterPill extends StatelessWidget {
   }
 }
 
-class _ProjectCard extends StatelessWidget {
-  const _ProjectCard({
-    required this.project,
-    required this.canManage,
-    required this.statusTone,
-    required this.onOpen,
-    required this.onEdit,
-    required this.onDelete,
-  });
-
-  final Map<String, dynamic> project;
-  final bool canManage;
-  final BadgeTone statusTone;
-  final VoidCallback onOpen;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? AppColors.darkSurface : AppColors.surface;
-    final border = isDark ? AppColors.darkBorder : AppColors.border;
-    final primaryInk = isDark ? Colors.white : AppColors.textPrimary;
-    final softBlue =
-        isDark ? AppColors.primary.withValues(alpha: 0.18) : AppColors.primarySoft;
-
-    final code = (project['project_code'] ?? 'PRJ').toString();
-    final name = (project['name'] ?? 'Untitled').toString();
-    final type = (project['department'] ?? 'Website').toString();
-    final lead = (project['lead_name'] ?? 'Unassigned').toString();
-    final status = (project['status'] ?? 'Active').toString();
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(16),
-      onTap: onOpen,
-      child: Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: softBlue,
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  child: const Icon(
-                    Icons.folder_outlined,
-                    color: AppColors.primary,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                StatusBadge(label: code, tone: BadgeTone.primary),
-                const Spacer(),
-                StatusBadge(label: status, tone: statusTone),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: primaryInk,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '$type • $lead',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-            ),
-            const Divider(height: 22),
-            Row(
-              children: [
-                const Text(
-                  'Open Workspace',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primary,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                const Icon(Icons.arrow_forward, size: 14, color: AppColors.primary),
-                const Spacer(),
-                if (canManage) ...[
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: border),
-                    ),
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      tooltip: 'Edit',
-                      icon: const Icon(
-                        Icons.edit_outlined,
-                        size: 15,
-                        color: AppColors.textSecondary,
-                      ),
-                      onPressed: onEdit,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: border),
-                    ),
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      tooltip: 'Delete',
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        size: 15,
-                        color: AppColors.danger,
-                      ),
-                      onPressed: onDelete,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 class _TblHead extends StatelessWidget {
   const _TblHead(this.text);
@@ -1541,3 +2184,4 @@ class _ProjectTableRow extends StatelessWidget {
     );
   }
 }
+

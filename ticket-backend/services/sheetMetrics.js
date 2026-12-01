@@ -70,6 +70,7 @@ export const isWrittenTestCaseRow = (row, columns = []) => {
 
   const parsedCols = parseJsonArray(columns);
   const statusColIds = new Set(['col_status', 'status']);
+  const defaultPriorityColIds = new Set(['priority', 'severity', 'col_priority', 'col_severity']);
   const candidateKeys = new Set();
 
   for (const col of parsedCols) {
@@ -77,6 +78,9 @@ export const isWrittenTestCaseRow = (row, columns = []) => {
     candidateKeys.add(col.id);
     if (col.type === 'status') {
       statusColIds.add(col.id);
+    }
+    if (col.type === 'priority' || col.type === 'severity') {
+      defaultPriorityColIds.add(col.id);
     }
   }
 
@@ -91,7 +95,20 @@ export const isWrittenTestCaseRow = (row, columns = []) => {
     if (rawVal === null || rawVal === undefined) continue;
     const text = String(rawVal).trim();
     if (!text) continue;
-    if (statusColIds.has(key) && text.toLowerCase() === DEFAULT_STATUS_PLACEHOLDER) {
+    const lower = text.toLowerCase();
+    if (
+      statusColIds.has(key) &&
+      (lower === DEFAULT_STATUS_PLACEHOLDER ||
+        lower === 'not tested' ||
+        lower === '—' ||
+        lower === '-')
+    ) {
+      continue;
+    }
+    if (
+      defaultPriorityColIds.has(key) &&
+      (lower === 'medium' || lower === '—' || lower === '-')
+    ) {
       continue;
     }
     return true;

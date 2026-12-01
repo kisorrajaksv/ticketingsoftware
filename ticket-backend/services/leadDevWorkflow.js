@@ -2457,14 +2457,15 @@ export function registerWorkflowRoutes(app, io) {
         let blockedCount = 0;
 
         projSheets.forEach((s) => {
-          if (Array.isArray(s.rows)) {
+          const writtenRows = getWrittenTestCaseRows(s);
+          if (writtenRows.length > 0) {
             // Find status column in this sheet
             const statusCol = Array.isArray(s.columns)
               ? s.columns.find(c => c.type === 'status' || c.id?.toLowerCase().includes('status') || c.id?.toLowerCase().includes('signoff') || c.id?.toLowerCase().includes('coverage'))
               : null;
             const statusColId = statusCol ? statusCol.id : 'col_status';
 
-            s.rows.forEach((row) => {
+            writtenRows.forEach((row) => {
               totalTestCases++;
               const rawStatus = String(row[statusColId] || row.status || row.col_status || '').trim().toLowerCase();
               if (rawStatus === 'pass' || rawStatus === 'passed') {
@@ -2475,7 +2476,7 @@ export function registerWorkflowRoutes(app, io) {
                 recommendationCount++;
               } else if (rawStatus === 'in progress' || rawStatus === 'progress' || rawStatus === 'working') {
                 inProgressCount++;
-              } else if (rawStatus === 'blocked' || rawStatus === 'skipped') {
+              } else if (rawStatus === 'blocked' || rawStatus === 'block' || rawStatus === 'skipped') {
                 blockedCount++;
               } else {
                 untestedCount++;
@@ -2676,13 +2677,15 @@ export function registerWorkflowRoutes(app, io) {
         let periodRecCount = 0;
         let periodInProgressCount = 0;
         let periodUntestedCount = 0;
+        let periodBlockedCount = 0;
 
         // Daily activity tracking map (date -> daily stats)
         const dailyWorkMap = {};
         const projectContributions = {};
 
         allSheets.forEach((s) => {
-          if (!Array.isArray(s.rows)) return;
+          const writtenRows = getWrittenTestCaseRows(s);
+          if (writtenRows.length === 0) return;
 
           // Identify candidate assignee/tester columns in this sheet
           const assignCols = Array.isArray(s.columns)
@@ -2703,7 +2706,7 @@ export function registerWorkflowRoutes(app, io) {
             ? s.columns.find(c => c.type === 'date' || c.id?.toLowerCase().includes('date') || c.label?.toLowerCase().includes('date'))
             : null;
 
-          s.rows.forEach((row) => {
+          writtenRows.forEach((row) => {
             // Check if this row is assigned to or tested by this QA member
             let isRowMatch = false;
 
@@ -2749,7 +2752,7 @@ export function registerWorkflowRoutes(app, io) {
               const isFail = rawStatus === 'fail' || rawStatus === 'failed';
               const isRec = rawStatus === 'recommendation' || rawStatus === 'rec';
               const isProg = rawStatus === 'in progress' || rawStatus === 'progress' || rawStatus === 'working';
-              const isBlocked = rawStatus === 'blocked' || rawStatus === 'skipped';
+              const isBlocked = rawStatus === 'blocked' || rawStatus === 'block' || rawStatus === 'skipped';
 
               if (isPass) passCount++;
               else if (isFail) failCount++;
@@ -2795,6 +2798,7 @@ export function registerWorkflowRoutes(app, io) {
                 else if (isFail) periodFailCount++;
                 else if (isRec) periodRecCount++;
                 else if (isProg) periodInProgressCount++;
+                else if (isBlocked) periodBlockedCount++;
                 else periodUntestedCount++;
               }
 
@@ -2924,6 +2928,7 @@ export function registerWorkflowRoutes(app, io) {
           period_rec: periodRecCount,
           period_in_progress: periodInProgressCount,
           period_untested: periodUntestedCount,
+          period_blocked: periodBlockedCount,
           period_pass_rate: periodPassRate,
           period_bugs_raised: periodBugsRaisedCount,
           period_critical_bugs: periodCriticalBugs,

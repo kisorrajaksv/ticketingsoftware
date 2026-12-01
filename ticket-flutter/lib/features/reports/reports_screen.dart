@@ -1166,15 +1166,19 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     DataColumn(label: Text('TOTAL TEST CASE', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800))),
                     DataColumn(label: Text('PASS', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800))),
                     DataColumn(label: Text('FAIL', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800))),
+                    DataColumn(label: Text('BLOCK', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800))),
                     DataColumn(label: Text('RECOMMENDATION', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800))),
+                    DataColumn(label: Text('NOT TESTED', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800))),
                   ],
                   rows: list.map((qa) {
                     final fullName = (qa['full_name'] ?? 'QA Member').toString();
                     final email = (qa['email'] ?? '').toString();
                     final tested = _toInt(qa['period_tested'] ?? qa['total_tested']);
-                    final pass = _toInt(qa['period_passed'] ?? qa['passed']);
-                    final fail = _toInt(qa['period_failed'] ?? qa['failed']);
-                    final rec = _toInt(qa['period_recommendations'] ?? qa['recommendations']);
+                    final pass = _toInt(qa['period_pass'] ?? qa['period_passed'] ?? qa['pass_count'] ?? qa['passed']);
+                    final fail = _toInt(qa['period_fail'] ?? qa['period_failed'] ?? qa['fail_count'] ?? qa['failed']);
+                    final block = _toInt(qa['period_blocked'] ?? qa['blocked_count'] ?? qa['blocked']);
+                    final rec = _toInt(qa['period_rec'] ?? qa['period_recommendations'] ?? qa['recommendation_count'] ?? qa['recommendations']);
+                    final notTested = _toInt(qa['period_untested'] ?? qa['untested_count'] ?? qa['not_tested']);
                     return DataRow(
                       cells: [
                         DataCell(
@@ -1207,7 +1211,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         DataCell(Text('$tested Cases Tested', style: TextStyle(fontWeight: FontWeight.w700, color: primaryInk))),
                         DataCell(Text('$pass', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.success))),
                         DataCell(Text('$fail', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.danger))),
+                        DataCell(Text('$block', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF9333EA)))),
                         DataCell(Text('$rec', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.warning))),
+                        DataCell(Text('$notTested', style: TextStyle(fontWeight: FontWeight.w800, color: secondaryInk))),
                       ],
                     );
                   }).toList(),
