@@ -15,6 +15,8 @@ import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/responsive_shell.dart';
 import '../../shared/widgets/status_badge.dart';
 
+enum _ProjectViewMode { board, cards, table }
+
 class ProjectsScreen extends ConsumerStatefulWidget {
   const ProjectsScreen({super.key, required this.currentPath});
 
@@ -48,6 +50,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
   ];
   static const _boardColsPrefKey = 'projects_board_columns';
   static const _boardCollapsedPrefKey = 'projects_board_collapsed';
+  static const _viewModePrefKey = 'projects_view_mode';
   static const _priorities = ['Critical', 'High', 'Medium', 'Low'];
 
   bool _loading = true;
@@ -60,7 +63,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
   String _typeFilter = 'All';
   String _statusFilter = 'All';
   String _sortBy = 'Last Updated';
-  bool _gridView = true;
+  _ProjectViewMode _viewMode = _ProjectViewMode.board;
   List<String> _boardColumns = List<String>.from(_defaultBoardColumns);
   Set<String> _collapsedColumns = {};
 
@@ -89,6 +92,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
       final prefs = await SharedPreferences.getInstance();
       final cols = prefs.getStringList(_boardColsPrefKey);
       final collapsed = prefs.getStringList(_boardCollapsedPrefKey);
+      final savedView = prefs.getString(_viewModePrefKey);
       if (!mounted) return;
       setState(() {
         if (cols != null && cols.isNotEmpty) {
@@ -96,6 +100,12 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
         }
         if (collapsed != null) {
           _collapsedColumns = collapsed.toSet();
+        }
+        if (savedView != null) {
+          _viewMode = _ProjectViewMode.values.firstWhere(
+            (m) => m.name == savedView,
+            orElse: () => _ProjectViewMode.board,
+          );
         }
       });
     } catch (_) {}
@@ -106,6 +116,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_boardColsPrefKey, _boardColumns);
       await prefs.setStringList(_boardCollapsedPrefKey, _collapsedColumns.toList());
+      await prefs.setString(_viewModePrefKey, _viewMode.name);
     } catch (_) {}
   }
 
@@ -158,7 +169,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
   }
 
   void _removeCustomColumn(String colName) {
-    if (_defaultBoardColumns.contains(colName)) return;
+    if (_boardColumns.length <= 1) return;
     setState(() {
       _boardColumns.remove(colName);
       _collapsedColumns.remove(colName);
@@ -275,7 +286,11 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
         return false;
       }
       if (_typeFilter != 'All' && type != _typeFilter) return false;
-      if (_statusFilter != 'All' && status != _statusFilter) return false;
+      if (_viewMode != _ProjectViewMode.board &&
+          _statusFilter != 'All' &&
+          status != _statusFilter) {
+        return false;
+      }
       return true;
     }).toList();
 
@@ -732,128 +747,133 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
           padding: const EdgeInsets.only(bottom: 24),
           children: [
             _ProjectsHeaderBanner(
-              gridView: _gridView,
+              viewMode: _viewMode,
               canCreate: canCreate,
-              onToggleView: (isGrid) => setState(() => _gridView = isGrid),
+              onChangeView: (mode) {
+                setState(() => _viewMode = mode);
+                _saveBoardPrefs();
+              },
               onCreate: () => _openProjectDialog(),
             ),
             const SizedBox(height: 14),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final kpis = [
-                  ('Total Projects', '$totalCount', 'Workspaces', Icons.folder_outlined),
-                  ('In Progress', '$inProgressCount', 'Active QA', Icons.play_circle_outline),
-                  ('Not Started', '$notStartedCount', 'Pipeline', Icons.schedule),
-                  ('Completed', '$completedCount', 'Delivered', Icons.check_circle_outline),
-                ];
+            if (_viewMode != _ProjectViewMode.board) ...[
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final kpis = [
+                    ('Total Projects', '$totalCount', 'Workspaces', Icons.folder_outlined),
+                    ('In Progress', '$inProgressCount', 'Active QA', Icons.play_circle_outline),
+                    ('Not Started', '$notStartedCount', 'Pipeline', Icons.schedule),
+                    ('Completed', '$completedCount', 'Delivered', Icons.check_circle_outline),
+                  ];
 
-                Widget buildCard((String, String, String, IconData) item) {
-                  return Container(
-                    decoration: BoxDecoration(
-                      color: surface,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: border),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: IntrinsicHeight(
-                      child: Row(
-                        children: [
-                          Container(width: 3.5, color: AppColors.primary),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 14,
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 38,
-                                    height: 38,
-                                    decoration: BoxDecoration(
-                                      color: softBlue,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Icon(
-                                      item.$4,
-                                      color: AppColors.primary,
-                                      size: 19,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          item.$1,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            color: AppColors.textSecondary,
-                                          ),
-                                        ),
-                                        Text(
-                                          item.$2,
-                                          style: TextStyle(
-                                            fontSize: 20,
-                                            fontWeight: FontWeight.w800,
-                                            color: primaryInk,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: softBlue,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      item.$3,
-                                      style: const TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
+                  Widget buildCard((String, String, String, IconData) item) {
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: surface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: border),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: IntrinsicHeight(
+                        child: Row(
+                          children: [
+                            Container(width: 3.5, color: AppColors.primary),
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 14,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 38,
+                                      height: 38,
+                                      decoration: BoxDecoration(
+                                        color: softBlue,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Icon(
+                                        item.$4,
                                         color: AppColors.primary,
+                                        size: 19,
                                       ),
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            item.$1,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              color: AppColors.textSecondary,
+                                            ),
+                                          ),
+                                          Text(
+                                            item.$2,
+                                            style: TextStyle(
+                                              fontSize: 20,
+                                              fontWeight: FontWeight.w800,
+                                              color: primaryInk,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 9,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: softBlue,
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        item.$3,
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                }
+                    );
+                  }
 
-                if (constraints.maxWidth >= 920) {
-                  return Row(
-                    children: [
-                      for (var i = 0; i < kpis.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 12),
-                        Expanded(child: buildCard(kpis[i])),
+                  if (constraints.maxWidth >= 920) {
+                    return Row(
+                      children: [
+                        for (var i = 0; i < kpis.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 12),
+                          Expanded(child: buildCard(kpis[i])),
+                        ],
                       ],
-                    ],
+                    );
+                  }
+                  final w = constraints.maxWidth >= 540
+                      ? (constraints.maxWidth - 12) / 2
+                      : constraints.maxWidth;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: kpis.map((k) => SizedBox(width: w, child: buildCard(k))).toList(),
                   );
-                }
-                final w = constraints.maxWidth >= 540
-                    ? (constraints.maxWidth - 12) / 2
-                    : constraints.maxWidth;
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: kpis.map((k) => SizedBox(width: w, child: buildCard(k))).toList(),
-                );
-              },
-            ),
-            const SizedBox(height: 14),
+                },
+              ),
+              const SizedBox(height: 14),
+            ],
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
@@ -910,15 +930,16 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                         },
                         onChanged: (v) => setState(() => _typeFilter = v),
                       ),
-                      _FilterPill(
-                        value: _statusFilter,
-                        width: 136,
-                        items: {
-                          'All': 'All Statuses',
-                          for (final s in _statusOptions) s: s,
-                        },
-                        onChanged: (v) => setState(() => _statusFilter = v),
-                      ),
+                      if (_viewMode != _ProjectViewMode.board)
+                        _FilterPill(
+                          value: _statusFilter,
+                          width: 136,
+                          items: {
+                            'All': 'All Statuses',
+                            for (final s in _statusOptions) s: s,
+                          },
+                          onChanged: (v) => setState(() => _statusFilter = v),
+                        ),
                       _FilterPill(
                         value: _sortBy,
                         width: 175,
@@ -977,7 +998,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                 const Icon(Icons.folder_outlined, size: 19, color: AppColors.primary),
                 const SizedBox(width: 8),
                 Text(
-                  'Project Workspaces',
+                  'Total Projects',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
@@ -1087,8 +1108,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
             else
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final showBoard = _gridView;
-                  if (showBoard) {
+                  if (_viewMode == _ProjectViewMode.board) {
                     return _KanbanBoardView(
                       projects: filtered,
                       columns: _boardColumns,
@@ -1105,6 +1125,35 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                       onToggleCollapse: _toggleCollapseColumn,
                       onAddStatus: _openAddStatusDialog,
                       onRemoveColumn: _removeCustomColumn,
+                    );
+                  }
+
+                  if (_viewMode == _ProjectViewMode.cards) {
+                    final maxW = constraints.maxWidth;
+                    final cols = maxW >= 1020 ? 3 : (maxW >= 620 ? 2 : 1);
+                    const gap = 14.0;
+                    final cardW = (maxW - gap * (cols - 1)) / cols;
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        for (final p in filtered)
+                          SizedBox(
+                            width: cardW,
+                            child: _ProjectGridCard(
+                              project: p,
+                              canManage: canCreate,
+                              statusTone: _statusTone(
+                                (p['status'] ?? 'Active').toString(),
+                              ),
+                              onOpen: () => context.go(
+                                '${RoleRoutes.getRolePath('/projects', session.role)}/${p['id']}',
+                              ),
+                              onEdit: () => _openProjectDialog(existing: p),
+                              onDelete: () => _deleteProject(p),
+                            ),
+                          ),
+                      ],
                     );
                   }
 
@@ -1251,7 +1300,6 @@ class _KanbanBoardView extends StatelessWidget {
       final items = grouped[colName] ?? const <Map<String, dynamic>>[];
       final isCollapsed = collapsedColumns.contains(colName);
       final isDone = colName.toLowerCase() == 'done';
-      final isCustom = !defaultColumns.contains(colName);
 
       return DragTarget<Map<String, dynamic>>(
         onWillAcceptWithDetails: (details) =>
@@ -1356,36 +1404,6 @@ class _KanbanBoardView extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            if (colIdx > 0)
-                              IconButton(
-                                tooltip: 'Move Column Left',
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 24,
-                                  minHeight: 24,
-                                ),
-                                icon: const Icon(
-                                  Icons.chevron_left,
-                                  size: 16,
-                                  color: AppColors.textSecondary,
-                                ),
-                                onPressed: () => onMoveColumn(colIdx, -1),
-                              ),
-                            if (colIdx < columns.length - 1)
-                              IconButton(
-                                tooltip: 'Move Column Right',
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 24,
-                                  minHeight: 24,
-                                ),
-                                icon: const Icon(
-                                  Icons.chevron_right,
-                                  size: 16,
-                                  color: AppColors.textSecondary,
-                                ),
-                                onPressed: () => onMoveColumn(colIdx, 1),
-                              ),
                             IconButton(
                               tooltip: 'Collapse Column',
                               padding: EdgeInsets.zero,
@@ -1400,21 +1418,72 @@ class _KanbanBoardView extends StatelessWidget {
                               ),
                               onPressed: () => onToggleCollapse(colName),
                             ),
-                            if (isCustom && items.isEmpty)
-                              IconButton(
-                                tooltip: 'Remove Status Column',
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 24,
-                                  minHeight: 24,
-                                ),
-                                icon: const Icon(
-                                  Icons.close,
-                                  size: 14,
-                                  color: AppColors.danger,
-                                ),
-                                onPressed: () => onRemoveColumn(colName),
+                            PopupMenuButton<String>(
+                              tooltip: 'Status Options',
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 24,
+                                minHeight: 24,
                               ),
+                              icon: const Icon(
+                                Icons.more_vert,
+                                size: 16,
+                                color: AppColors.textSecondary,
+                              ),
+                              onSelected: (value) {
+                                if (value == 'left') {
+                                  onMoveColumn(colIdx, -1);
+                                } else if (value == 'right') {
+                                  onMoveColumn(colIdx, 1);
+                                } else if (value == 'delete') {
+                                  onRemoveColumn(colName);
+                                }
+                              },
+                              itemBuilder: (context) => [
+                                if (colIdx > 0)
+                                  const PopupMenuItem<String>(
+                                    value: 'left',
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.chevron_left, size: 16),
+                                        SizedBox(width: 8),
+                                        Text('Move Left'),
+                                      ],
+                                    ),
+                                  ),
+                                if (colIdx < columns.length - 1)
+                                  const PopupMenuItem<String>(
+                                    value: 'right',
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.chevron_right, size: 16),
+                                        SizedBox(width: 8),
+                                        Text('Move Right'),
+                                      ],
+                                    ),
+                                  ),
+                                if (columns.length > 1)
+                                  const PopupMenuItem<String>(
+                                    value: 'delete',
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.delete_outline,
+                                          size: 16,
+                                          color: AppColors.danger,
+                                        ),
+                                        SizedBox(width: 8),
+                                        Text(
+                                          'Delete Status',
+                                          style: TextStyle(
+                                            color: AppColors.danger,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ],
                         ),
                       ),
@@ -1822,15 +1891,15 @@ class _KanbanProjectCard extends StatelessWidget {
 
 class _ProjectsHeaderBanner extends StatelessWidget {
   const _ProjectsHeaderBanner({
-    required this.gridView,
+    required this.viewMode,
     required this.canCreate,
-    required this.onToggleView,
+    required this.onChangeView,
     required this.onCreate,
   });
 
-  final bool gridView;
+  final _ProjectViewMode viewMode;
   final bool canCreate;
-  final ValueChanged<bool> onToggleView;
+  final ValueChanged<_ProjectViewMode> onChangeView;
   final VoidCallback onCreate;
 
   @override
@@ -1898,16 +1967,22 @@ class _ProjectsHeaderBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _ViewSegBtn(
-                  active: gridView,
+                  active: viewMode == _ProjectViewMode.board,
                   icon: Icons.view_kanban_outlined,
                   label: 'Board',
-                  onTap: () => onToggleView(true),
+                  onTap: () => onChangeView(_ProjectViewMode.board),
                 ),
                 _ViewSegBtn(
-                  active: !gridView,
+                  active: viewMode == _ProjectViewMode.cards,
+                  icon: Icons.grid_view_outlined,
+                  label: 'Cards',
+                  onTap: () => onChangeView(_ProjectViewMode.cards),
+                ),
+                _ViewSegBtn(
+                  active: viewMode == _ProjectViewMode.table,
                   icon: Icons.table_rows_outlined,
                   label: 'Table List',
-                  onTap: () => onToggleView(false),
+                  onTap: () => onChangeView(_ProjectViewMode.table),
                 ),
               ],
             ),
@@ -2179,6 +2254,144 @@ class _ProjectTableRow extends StatelessWidget {
                   : const SizedBox.shrink(),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProjectGridCard extends StatelessWidget {
+  const _ProjectGridCard({
+    required this.project,
+    required this.canManage,
+    required this.statusTone,
+    required this.onOpen,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Map<String, dynamic> project;
+  final bool canManage;
+  final BadgeTone statusTone;
+  final VoidCallback onOpen;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? AppColors.darkSurface : AppColors.surface;
+    final border = isDark ? AppColors.darkBorder : AppColors.border;
+    final primaryInk = isDark ? Colors.white : AppColors.textPrimary;
+    final softBlue =
+        isDark ? AppColors.primary.withValues(alpha: 0.18) : AppColors.primarySoft;
+
+    final code = (project['project_code'] ?? 'PRJ').toString();
+    final name = (project['name'] ?? 'Untitled').toString();
+    final type = (project['department'] ?? 'Website').toString();
+    final lead = (project['lead_name'] ?? 'Unassigned').toString();
+    final status = (project['status'] ?? 'Active').toString();
+
+    return Material(
+      color: surface,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: softBlue,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.folder_outlined,
+                      color: AppColors.primary,
+                      size: 19,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  StatusBadge(label: code, tone: BadgeTone.primary),
+                  const Spacer(),
+                  StatusBadge(label: status, tone: statusTone),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: primaryInk,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '$type · $lead',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const Divider(height: 24),
+              Row(
+                children: [
+                  const Text(
+                    'Open Workspace →',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (canManage) ...[
+                    InkWell(
+                      onTap: onEdit,
+                      borderRadius: BorderRadius.circular(6),
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.edit_outlined,
+                          size: 16,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    InkWell(
+                      onTap: onDelete,
+                      borderRadius: BorderRadius.circular(6),
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.delete_outline,
+                          size: 16,
+                          color: AppColors.danger,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

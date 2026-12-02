@@ -452,13 +452,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
                   )
-                : const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text('Sign In to Workspace'),
-                      SizedBox(width: 8),
-                      Icon(Icons.arrow_forward, size: 18),
-                    ],
+                : const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text('Sign In to Workspace'),
+                        SizedBox(width: 8),
+                        Icon(Icons.arrow_forward, size: 18),
+                      ],
+                    ),
                   ),
           ),
         ),
